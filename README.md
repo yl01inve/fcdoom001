@@ -7,8 +7,9 @@
 本作由三個多模態 AI agent（deepseek、glm、muse）以一連串線上會議協作完成，會議紀錄見 `meetings/`。
 
 ## 線上試玩
-- **https://yl01inve.github.io/fcdoom001/demo/**（啟用 GitHub Pages 後）
-- 本機：`python3 -m http.server -d docs/demo 8000` 後開 http://localhost:8000/
+- 試玩頁：<https://yl01inve.github.io/fcdoom001/demo/>
+- 專案首頁（自動導向試玩頁）：<https://yl01inve.github.io/fcdoom001/>
+- 本機：`python3 -m http.server -d docs/demo 8000` 後開 <http://localhost:8000/>
 
 ## 畫面
 
