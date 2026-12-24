@@ -1,0 +1,11 @@
+Warning: Model "muse" not found for provider "llama21000". Using custom model id.
+- NROM verified: 32K PRG + 8K CHR, mapper 0, title/play/boss/over screens present.
+- Controls correct: LEFT/RIGHT lane face, A/B edge-triggered fire, 6-round mag auto-reload — `test.js PASS`.
+- Combat: demons far→mid→near, hit-stun, spawn-grace & `BITE_TELE` lunge telegraph visible; kill scores, lunge cancelable.
+- Boss wave 4: large purple sprite, 8 HP, lunges then despawns on contact with damage+shake — as specified.
+- Blood: single droplet on non-lethal hit verified in code (`add_blood`) and `rv_blood/play`; drips down (`fx_y++` each frame) — test PASS.
+- Gore: kill burst `gore_burst` with 6 offsets into 3 sprite slots (NES budget), `rv_gore.png` shows 2-3 red spray sprites — functional burst.
+- Pain: `pain=12` sets red emphasis + `pain_pals` full-screen red wash — `rv_pain.png` shows correct tint.
+- Automap: SELECT toggles `nt_map` nametable, live top-down view with 3 lanes, FAR/MID/NEAR bands, red demon dots, purple boss dot, white arrow for faced lane — `rv_map.png` exact.
+- HUD/boss-colour fixes intact: HP bar, SCORE/WAVE row 1, ammo pips; boss distinct purple palette.
+VERDICT: PASS

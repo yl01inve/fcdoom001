@@ -1,0 +1,10 @@
+Warning: Model "muse" not found for provider "llama21000". Using custom model id.
+- Title correct: `SELECT AUTOMAP` listed, HUD `SCORE 0150  WAVE01` spacing fixed.
+- Blood/gore verified: `fx_t .res 6` + 6-entry `goff_*`; `rv_blood` splat → `rv_gore` burst, test `gore burst (6/6)` PASS.
+- Pain flash verified: `push_pain_pal` + `$20` emphasis; `rv_pain` full-screen red, test `pain>0` on bite PASS.
+- Automap verified: SELECT toggles `mapmode`; `rv_map` 3× red demons vs `rv_mapboss` purple boss-only, both reachable, live.
+- Boss wave verified: every 4th `wave&3==0` → 8HP purple boss, `BOSS WAVE` banner (`rv_boss`), despawns on contact for 20 dmg.
+- Game over verified: `rv_over` HP bar empty, `GAME OVER` banner row 2, OAM cleared, `gstate=2` → START to title.
+- Core spec intact: LEFT/RIGHT lane clamp, edge-triggered A/B auto-hit, 6-round +42f reload, far→mid→near +34f lunge/stun; `make test` ALL 26 PASS, NROM mapper0.
+
+VERDICT: PASS

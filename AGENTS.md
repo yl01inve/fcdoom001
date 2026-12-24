@@ -11,7 +11,7 @@ make clean      # remove build/ and the ROM
 
 ## Test (required before committing)
 ```
-make test       # == node tools/test.js  (26 assertions, exits non-zero on failure)
+make test       # == node tools/test.js  (31 assertions, exits non-zero on failure)
 ```
 
 ## Screenshots (optional, needs ImageMagick to view)
@@ -24,3 +24,5 @@ node tools/shot.js          # writes build/shot_*.ppm
   Always `make` (not a bare `ca65`) so the generated files exist.
 - Two `Warning: No reference to unnamed label` from ca65 are benign.
 - jsnes does not render nametable row 0; the HUD lives on row 1 on purpose.
+- Blood particles live in the 6-slot `fx_*` arrays; `gore_burst` spawns 6.
+- `SELECT` opens the automap (loads `nt_map`); the pain flash swaps to `pain_pals` + PPU red emphasis.

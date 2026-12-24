@@ -65,6 +65,9 @@ firecd:     .res 1
 flash_t:    .res 1
 ammo:       .res 1
 reload_t:   .res 1
+pain:       .res 1
+painpal:    .res 1
+mapmode:    .res 1
 spawn_left: .res 1
 spawn_timer:.res 1
 espeed:     .res 1
@@ -79,9 +82,9 @@ e_bite:     .res 3
 b_act:      .res 1
 b_hp:       .res 1
 b_y:        .res 1
-fx_t:       .res 3
-fx_x:       .res 3
-fx_y:       .res 3
+fx_t:       .res 6
+fx_x:       .res 6
+fx_y:       .res 6
 mus_on:     .res 1
 mus_step:   .res 1
 mus_t:      .res 1
@@ -205,7 +208,10 @@ nmi:
 @noshake:
   sta $2005
   lda ppumask_v
-  sta $2001
+  ldx pain
+  beq :+
+  ora #$20                ; red colour emphasis = pain flash
+: sta $2001
   lda #0
   sta nmi_ready
 @audio:
@@ -350,6 +356,24 @@ load_palettes:
   cpx #32
   bne :-
   rts
+push_pain_pal:
+  lda #<pain_pals
+  sta ptr
+  lda #>pain_pals
+  sta ptr+1
+  jmp push_pal
+push_norm_pal:
+  lda #<bg_pals
+  sta ptr
+  lda #>bg_pals
+  sta ptr+1
+push_pal:                   ; queue a 32-byte palette write at $3F00
+  lda #32
+  sta tmp
+  lda #$3F
+  ldy #$00
+  jmp vpush
+
 flush_now:
   ldx #0
 @blk:
@@ -379,6 +403,9 @@ bg_pals:                    ; pal0 HUD, pal1 corridor, pal2 metal, pal3 accent
   .byte $0F,$30,$10,$30, $0F,$07,$17,$27, $0F,$10,$30,$27, $0F,$16,$27,$30
 spr_pals:                   ; pal0 reticle, pal1 demon, pal2 boss, pal3 flash/empty
   .byte $0F,$27,$37,$30, $0F,$06,$16,$28, $0F,$04,$14,$24, $0F,$10,$28,$30
+pain_pals:                  ; everything blood-red, used for the damage flash
+  .byte $0F,$16,$26,$36, $0F,$16,$26,$36, $0F,$16,$26,$36, $0F,$16,$26,$36
+  .byte $0F,$16,$26,$36, $0F,$16,$26,$36, $0F,$16,$26,$36, $0F,$16,$26,$36
 
 ; ------------------------------------------------------------ title
 goto_title:
@@ -410,16 +437,7 @@ draw_title:
   jsr oam_clear
   ldx #0
 : stx tmp+3
-  lda #56
-  sta m_ox
-  txa
-  asl
-  asl
-  asl
-  asl
-  asl
-  clc
-  adc #56
+  lda tdemon_x,x
   sta m_ox
   lda frame
   lsr
@@ -428,13 +446,13 @@ draw_title:
   and #1
   asl
   clc
-  adc #6           ; enemy_meta_tbl[3] (depth1 walk0) + anim
+  adc #6           ; enemy_meta_tbl[6] (depth2 walk0) + anim
   tay
   lda enemy_meta_tbl,y
   sta ptr
   lda enemy_meta_tbl+1,y
   sta ptr+1
-  lda #150
+  lda #104
   sta m_oy
   jsr draw_meta
   ldx tmp+3
@@ -462,6 +480,9 @@ goto_play:
   sta ammo
   lda #0
   sta reload_t
+  sta pain
+  sta painpal
+  sta mapmode
   sta score
   sta score+1
   sta wave
@@ -472,8 +493,11 @@ goto_play:
   sta b_act
   ldx #2
 : sta e_act,x
-  sta fx_t,x
   sta e_bite,x
+  dex
+  bpl :-
+  ldx #5
+: sta fx_t,x
   dex
   bpl :-
   jsr new_wave
@@ -525,6 +549,21 @@ step_play:
 : lda flash_t
   beq :+
   dec flash_t
+: lda pain
+  beq @poff
+  dec pain
+  lda painpal
+  bne :+
+  lda #1
+  sta painpal
+  jsr push_pain_pal
+  jmp :+
+@poff:
+  lda painpal
+  beq :+
+  lda #0
+  sta painpal
+  jsr push_norm_pal
 : lda reload_t
   beq :+
   dec reload_t
@@ -537,6 +576,10 @@ step_play:
   lda paused
   beq :+
   rts
+: lda padnew
+  and #BTN_SEL
+  beq :+
+  jsr toggle_map
 : lda padnew
   and #BTN_LEFT
   beq :+
@@ -567,18 +610,51 @@ step_play:
   jsr step_enemies
   jsr step_spawn
   jsr step_boss
-  ldx #2
-: lda fx_t,x
-  beq :+
+  ldx #5
+: lda fx_t,x             ; blood: age, then drip downward under gravity
+  beq @fxn
   dec fx_t,x
-: dex
+  lda fx_t,x
+  cmp #11
+  bcs @fxn
+  lda fx_y,x
+  cmp #232
+  bcs @fxn
+  inc fx_y,x
+@fxn:
+  dex
   bpl :-
   jsr step_wave
+  lda mapmode
+  bne :+
   jsr queue_hud
+:
   lda hp
   bne :+
   jmp goto_over
 : rts
+
+toggle_map:
+  jsr screen_off          ; rendering off: safe to stream a full nametable
+  lda mapmode
+  eor #1
+  sta mapmode
+  bne @mmap
+  lda #<nt_game
+  sta ptr
+  lda #>nt_game
+  sta ptr+1
+  jmp @load
+@mmap:
+  lda #<nt_map
+  sta ptr
+  lda #>nt_map
+  sta ptr+1
+@load:
+  jsr load_nametable
+  jsr screen_on
+  lda #2
+  jmp sfx
 
 fire:
   lda #FIRE_CD
@@ -612,49 +688,52 @@ fire:
   jsr sfx
   lda #128
   ldy #120
-  jsr add_puff
+  jsr gore_burst
   jmp @ret
 @enemy:
   ldx aim
   lda e_act,x
   beq @ret
+  ; screen centre of the target: lane_x[depth*3+lane], depth_y[depth]
+  lda e_depth,x
+  sta tmp+3               ; depth
+  asl
+  clc
+  adc tmp+3               ; depth*3
+  clc
+  adc aim                 ; + lane
+  tay
+  lda lane_x,y
+  sta tmp+0
+  lda e_depth,x
+  tay
+  lda depth_y,y
+  sta tmp+1
   dec e_hp,x
   bne @hurt
   lda #0
   sta e_act,x
-  ; score = (depth+1)*50
   lda e_depth,x
   tay
   lda depth_score,y
   jsr add_score_lo
   lda #2
   jsr sfx
-  ; puff at the demon's screen position
-  lda e_depth,x
-  sta tmp+1               ; depth
-  asl
-  clc
-  adc tmp+1               ; depth*3
-  clc
-  adc aim                 ; + lane
-  tay
-  lda lane_x,y            ; centre x
-  sta tmp+0
-  lda e_depth,x
-  tay
-  lda depth_y,y
-  sta tmp+1
   lda tmp+0
   ldy tmp+1
-  jsr add_puff
+  jsr gore_burst
   jmp @ret
 @hurt:
   lda #6
   sta e_hurt,x
+  lda tmp+0
+  ldy tmp+1
+  jsr add_blood
 @ret:
   rts
 
 depth_score: .byte 50, 100, 150
+tdemon_x:    .byte 72, 112, 152
 
 ; ------------------------------------------------------------ enemies
 step_enemies:
@@ -674,6 +753,8 @@ step_enemies:
 : sta hp
   lda #6
   sta shake
+  lda #12
+  sta pain
   lda #0
   sta e_act,x
   lda #3
@@ -776,6 +857,8 @@ step_boss:
 : sta hp
   lda #8
   sta shake
+  lda #12
+  sta pain
   lda #3
   jsr sfx
   lda #0
@@ -845,23 +928,49 @@ new_wave:
   jsr sfx
   rts
 
-; ------------------------------------------------------------ puffs / score
-add_puff:                   ; A=x, Y=y
-  sty tmp+2
-  sta tmp+1
-  ldx #2
+; ------------------------------------------------------------ blood / score
+add_blood:                  ; A=x centre, Y=y centre -> one droplet (fresh splat)
+  sta tmp+0
+  sty tmp+1
+  ldx #5
 : lda fx_t,x
   beq :+
   dex
   bpl :-
   rts
-: lda tmp+1
+: lda tmp+0
   sta fx_x,x
-  lda tmp+2
+  lda tmp+1
   sta fx_y,x
-  lda #10
+  lda #20
   sta fx_t,x
   rts
+
+gore_burst:                 ; A=x centre, Y=y centre -> a spray of droplets
+  sta tmp+2
+  sty tmp+3
+  lda #0
+  sta loopd               ; add_blood clobbers X/Y, so count in RAM
+@gl:
+  ldy loopd
+  lda tmp+2
+  clc
+  adc goff_x,y
+  sta tmp+0
+  lda tmp+3
+  clc
+  adc goff_y,y
+  tay
+  lda tmp+0
+  jsr add_blood
+  inc loopd
+  lda loopd
+  cmp #6
+  bcc @gl
+  rts
+
+goff_x: .byte $F8,$FC,$00,$04,$08,$02      ; -8,-4,0,+4,+8,+2
+goff_y: .byte $00,$02,$FC,$02,$00,$04      ; 0,+2,-4,+2,0,+4
 
 add_score_lo:               ; A = points (0..255), adds to binary score
   clc
@@ -955,7 +1064,7 @@ queue_hud:
 : lda score_txt,x
   cmp #$FF
   beq :+
-  sta msgbuf+15,x
+  sta msgbuf+14,x
   inx
   bne :-
 :
@@ -976,13 +1085,13 @@ queue_hud:
   sbc #8
   pha
   lda bar_tiles+8
-  sta msgbuf+4,x
+  sta msgbuf+3,x
   pla
   jmp @next
 @part:
   tay
   lda bar_tiles,y
-  sta msgbuf+4,x
+  sta msgbuf+3,x
   lda #0
 @next:
   inx
@@ -1026,7 +1135,7 @@ dec4:
   clc
   tya
   adc #FONT0
-  sta msgbuf+21
+  sta msgbuf+20
   lda #<100
   sta dv_lo
   lda #>100
@@ -1035,7 +1144,7 @@ dec4:
   clc
   tya
   adc #FONT0
-  sta msgbuf+22
+  sta msgbuf+21
   lda #<10
   sta dv_lo
   lda #>10
@@ -1044,11 +1153,11 @@ dec4:
   clc
   tya
   adc #FONT0
-  sta msgbuf+23
+  sta msgbuf+22
   lda tmp+0
   clc
   adc #FONT0
-  sta msgbuf+24
+  sta msgbuf+23
   rts
 
 div16:                      ; subtract dv from (tmp+0/tmp+1), Y = quotient (0..9)
@@ -1082,7 +1191,10 @@ over_txt:  .byte "GAME OVER",$FF
 
 ; ------------------------------------------------------------ draw play
 draw_play:
-  jsr oam_clear
+  lda mapmode
+  beq :+
+  jmp draw_map
+: jsr oam_clear
   ; reticle (front)
   ldx aim
   lda aim_x,x
@@ -1222,8 +1334,8 @@ draw_play:
   bcc @el
   dec loopd
   bpl @ed
-  ; puffs
-  ldx #2
+  ; blood droplets
+  ldx #5
 @p:
   lda fx_t,x
   beq @pn
@@ -1234,13 +1346,73 @@ draw_play:
   sta m_ox
   lda fx_y,x
   sta m_oy
-  jsr draw_puff
+  jsr draw_blood
   ldx loopd
 @pn:
   dex
   bpl @p
   jsr draw_banner
   rts
+
+; ------------------------------------------------------------ automap
+draw_map:
+  jsr oam_clear
+  ; player arrow at the lane you face, bottom of the map
+  ldx aim
+  lda map_lane_x,x
+  sec
+  sbc #4
+  sta m_ox
+  lda #212
+  sta m_oy
+  lda #MAPYOU
+  ldx #0
+  jsr map_spr
+  ; demons (red dots)
+  lda #2
+  sta loopd
+@em:
+  ldx loopd
+  lda e_act,x
+  beq @en
+  lda e_depth,x
+  tay
+  lda map_depth_y,y
+  sta m_oy
+  lda map_lane_x,x
+  sec
+  sbc #4
+  sta m_ox
+  lda #MAPDOT
+  ldx #1
+  jsr map_spr
+@en:
+  dec loopd
+  bpl @em
+  ; boss (purple dot) tracked by b_y
+  lda b_act
+  beq @nb
+  lda b_y
+  clc
+  adc #8
+  sta m_oy
+  lda #124
+  sta m_ox
+  lda #MAPDOT
+  ldx #2
+  jsr map_spr
+@nb:
+  rts
+
+map_spr:                    ; A = tile, X = palette, pos in m_ox/m_oy
+  sta m_tile
+  stx m_pal
+  lda #0
+  sta m_face
+  sta m_dx
+  sta m_dy
+  sta m_attr
+  jmp emit
 
 draw_over:
   jsr oam_clear
@@ -1361,15 +1533,23 @@ draw_flash:
   sta m_face
   sta m_pal
   jmp draw_meta
-draw_puff:
-  lda #<puff_meta
-  sta ptr
-  lda #>puff_meta
-  sta ptr+1
+draw_blood:                 ; X = fx index
+  lda fx_t,x
+  cmp #8
+  bcc @dry
+  lda #BLOOD0
+  bne :+
+@dry:
+  lda #BLOOD1
+: sta m_tile
+  lda #1
+  sta m_pal
   lda #0
   sta m_face
-  sta m_pal
-  jmp draw_meta
+  sta m_dx
+  sta m_dy
+  sta m_attr
+  jmp emit
 
 draw_pip:                   ; A = palette (0 full / 3 empty); pos in m_ox/m_oy
   sta m_pal

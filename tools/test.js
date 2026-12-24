@@ -91,6 +91,41 @@ function toPlay() {
   ok(e.get('wave') === 4 && e.get('b_act') === 1, 'wave 4 arms a boss');
 }
 
+// blood: a hit spawns droplets, a kill spawns a gore burst, droplets fall
+{
+  const e = toPlay();
+  const live = () => [0, 1, 2, 3, 4, 5].filter(i => e.get('fx_t', i) > 0);
+  e.tap('right');
+  e.set('e_act', 1, 1); e.set('e_depth', 2, 1); e.set('e_hp', 3, 1); e.set('e_timer', 90, 1);
+  e.tap('a'); e.run(2);
+  ok(live().length >= 1, 'hitting a demon spawns blood');
+  const slot = live()[0], y0 = e.get('fx_y', slot);
+  e.run(14);
+  ok(e.get('fx_y', slot) !== y0 || e.get('fx_t', slot) === 0, 'blood drips downward over time');
+  e.set('e_act', 1, 1); e.set('e_depth', 2, 1); e.set('e_hp', 1, 1); e.set('e_timer', 90, 1);
+  for (let i = 0; i < 6; i++) e.set('fx_t', 0, i);
+  e.run(12); e.tap('a'); e.run(2);
+  ok(live().length >= 5, `a kill sprays a multi-droplet gore burst (${live().length}/6)`);
+}
+
+// pain: an enemy bite flashes the screen red
+{
+  const e = toPlay();
+  e.set('e_act', 1, 1); e.set('e_depth', 2, 1); e.set('e_hp', 9, 1); e.set('e_bite', 1, 1);
+  e.run(2);
+  ok(e.get('hp') < 80 && e.get('pain') > 0, 'taking damage triggers the red pain flash');
+}
+
+// automap: SELECT toggles a live top-down map
+{
+  const e = toPlay();
+  ok(e.get('mapmode') === 0, 'starts in the corridor view');
+  e.tap('select'); e.run(6);
+  ok(e.get('mapmode') === 1, 'SELECT opens the automap');
+  e.tap('select'); e.run(6);
+  ok(e.get('mapmode') === 0, 'SELECT closes the automap');
+}
+
 // no runaway frame lag while the action runs
 {
   const e = toPlay();

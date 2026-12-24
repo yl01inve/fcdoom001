@@ -1,0 +1,10 @@
+- NROM verified: `4E 45 53 1A, PRG 32KB / CHR 8KB, mapper 0`; `make` + `node tools/test.js` all green on the shipped ROM.
+- Gore: kill spray is real — source loops exactly 6 droplets with per-droplet offsets, and rv_gore shows all 6; non-lethal hit (rv_blood) still spawns droplets within the 6-slot pool.
+- Pain: rv_pain shows a true full-screen flash (dedicated `pain_pals` + red emphasis bit), scene legible through the tint.
+- Automap: both captures come from plausible live states — 3 red dots matching demon positions in rv_play, and a single purple dot for the boss wave; demons and boss never co-occur, FAR/MID/NEAR/lanes/pointer all correct.
+- Boss: rv_boss shows the purple 8HP boss in a WAVE04 "BOSS WAVE", muzzle aligned to its lane.
+- GAME OVER: genuine HP=0 capture — empty HP bar, "GAME OVER" banner, no demon sprites remaining.
+- HUD spacing fixed ("SCORE 0150  WAVE01"); title now lists SELECT = AUTOMAP as required.
+- Nitpick (non-blocking): decorative title demons partially overlap the START/SELECT control text — readable but sloppy.
+
+VERDICT: PASS

@@ -192,6 +192,54 @@ PIP = [
 ]
 PIP = spr.add([CM[c] for row in PIP for c in row])[0]
 
+# blood (palette 1 = reds): a fresh splat and a small drying droplet
+BLOOD0 = [
+    "........",
+    ".kkk....",
+    ".krrk...",
+    ".rrrrk..",
+    "..krrk..",
+    "...kk...",
+    "........",
+    "........",
+]
+BLOOD1 = [
+    "........",
+    "........",
+    "..k.....",
+    ".krrk...",
+    "..kk....",
+    "........",
+    "........",
+    "........",
+]
+BLOOD0 = spr.add([CM[c] for row in BLOOD0 for c in row])[0]
+BLOOD1 = spr.add([CM[c] for row in BLOOD1 for c in row])[0]
+
+# automap markers: the player arrow (palette 0) and a demon/boss dot (pal 1/2)
+MAPYOU = [
+    "...yy...",
+    "..yyyy..",
+    ".yyyyyy.",
+    "yyyyyyyy",
+    "..yyyy..",
+    "..y..y..",
+    "........",
+    "........",
+]
+MAPDOT = [
+    "........",
+    "..kkkk..",
+    ".krrrrk.",
+    ".krrrrk.",
+    ".krrrrk.",
+    "..kkkk..",
+    "........",
+    "........",
+]
+MAPYOU = spr.add([CM[c] for row in MAPYOU for c in row])[0]
+MAPDOT = spr.add([CM[c] for row in MAPDOT for c in row])[0]
+
 # ------------------------------------------------------------------ font
 glyphs = {
  '0':"01110 10011 10101 10101 11001 10001 01110",'1':"00100 01100 00100 00100 00100 00100 01110",
@@ -313,12 +361,42 @@ title = text_screen([
     (16, "D-PAD    MOVE AIM LANE"),
     (17, "A / B    FIRE"),
     (18, "START    PAUSE"),
+    (19, "SELECT   AUTOMAP"),
     (22, "NROM - MAPPER 0 - NO CHIPS"),
     (24, "DEEPSEEK + GLM + MUSE"),
     (26, "PRESS START / A"),
     (28, "COPYRIGHT 2026 - GPL-3.0"),
 ])
 title_attr = [0] * 64
+
+# ------------------------------------------------------------------ automap (top-down)
+def map_image():
+    im = Image.new('L', (256, 240), 0)
+    d = ImageDraw.Draw(im)
+    d.rectangle([8, 40, 248, 232], fill=1, outline=2)          # floor slab
+    for cx in (72, 128, 184):                                  # three lanes
+        d.rectangle([cx - 16, 48, cx + 16, 224], fill=2)
+        d.line([(cx, 48), (cx, 224)], fill=3)
+    for y in (96, 152):                                        # depth dividers
+        d.line([(12, y), (244, y)], fill=3)
+    return im
+
+mapi = map_image()
+map_ids = [bg.add(tuple(mapi.crop((x, y, x+8, y+8)).tobytes()))[0]
+           for y in range(0, 240, 8) for x in range(0, 256, 8)]
+nt_map = [map_ids[y*32:(y+1)*32] for y in range(30)]
+
+def stamp(nt, rows):
+    for y, s in rows:
+        x = (32 - len(s)) // 2
+        for i, ch in enumerate(s):
+            nt[y][x+i] = FONT[ch]
+def stamp_left(nt, rows, x=1):
+    for y, s in rows:
+        for i, ch in enumerate(s):
+            nt[y][x+i] = FONT[ch]
+stamp(nt_map, [(1, "FCDOOM AUTOMAP")])
+stamp_left(nt_map, [(11, "FAR"), (19, "MID"), (27, "NEAR")])
 
 # ------------------------------------------------------------------ output
 (BUILD / 'chr.bin').write_bytes(spr.chr() + bg.chr())
@@ -350,6 +428,7 @@ asm.append('  .word ' + ','.join('boss%d' % i for i in range(len(boss_meta))))
 
 bytes_('nt_game', sum(nt_game, []) + game_attributes)
 bytes_('nt_title', sum(title, []) + title_attr)
+bytes_('nt_map', sum(nt_map, []) + [0x55] * 64)
 bytes_('bar_tiles', BARS)
 
 # enemy placement: x centre per (lane, depth), y top per depth, sizes
@@ -363,9 +442,16 @@ bytes_('depth_w', DEPTH_W)
 bytes_('depth_h', DEPTH_H)
 # x offset from centre for the crosshair per lane (at aiming row)
 bytes_('aim_x', [104, 128, 152])
+# automap placement
+bytes_('map_lane_x', [72, 128, 184])
+bytes_('map_depth_y', [76, 124, 180])
 
 asm.append('FONT0 = %d' % FONT['0'])
 asm.append('PIP = %d' % PIP)
+asm.append('BLOOD0 = %d' % BLOOD0)
+asm.append('BLOOD1 = %d' % BLOOD1)
+asm.append('MAPYOU = %d' % MAPYOU)
+asm.append('MAPDOT = %d' % MAPDOT)
 cm = ['.charmap %d, %d' % (ord(c), v) for c, v in FONT.items()]
 (BUILD / 'charmap.inc').write_text('\n'.join(cm) + '\n')
 (BUILD / 'data.inc').write_text('\n'.join(asm) + '\n')

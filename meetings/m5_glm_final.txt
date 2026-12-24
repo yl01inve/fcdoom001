@@ -1,0 +1,11 @@
+I checked the captures against the code (`src/main.s`) pixel-by-pixel. The core features are real, but two captures don't match what the build can actually produce, and one advertised number is impossible.
+
+- **Blood works**: rv_blood shows a droplet dripping off a non-lethal hit; pain flash (rv_pain) is a clean full-screen red palette swap, clearly separate from hit-blood. Good.
+- **Gore is under-delivered**: `gore_burst` fires 6 offsets, but the fx pool is only 3 slots (`fx_t: .res 3`, `add_blood` scans x=#2..0 and bails when full). A kill can therefore never spray more than 3 droplets — rv_gore shows exactly 3. The "6-droplet spray" is unreachable as written.
+- **Automap machinery looks right**: three lanes, FAR/MID/NEAR bands, red demon dots at correct depths, white facing arrow in the faced lane, purple boss dot drawn only when `b_act` is set.
+- **But rv_map shows an impossible state**: it has the purple boss dot (screen x≈124, the `b_y` dot) *plus* 3 red demon dots. Per `new_wave`/`step_wave`, a boss wave sets `spawn_left=0` and the boss only spawns after every `e_act` is 0 — demons and boss can never coexist. This "real capture" can't come from real play of this build: it's staged or from a stale ROM. The map is only proven for the demon case, not the boss case.
+- **rv_over is not game over**: it's live play at roughly 30% HP (filled bar measured ~50/160px), banner still reads "WAVE 02", demon and gun sprites active. The actual G_OVER state exists in code (`goto_over` → "GAME OVER" banner, `oam_clear`, START/A → title), but no capture demonstrates it.
+- Minor: title-screen controls list omits SELECT = automap.
+- Minor: HUD renders "SCORE 0000WAVE01" with no separator; the WAVE label sits immediately after the 4 score digits and will collide visually as score grows.
+
+VERDICT: FAIL — must fix: (1) enlarge the fx pool to ≥6 slots so the advertised 6-droplet kill spray actually exists; (2) re-capture the automap from genuine play and reconcile the boss-dot-plus-demons frame with the wave logic (if that state is truly reachable, there's a spawn bug to find); (3) provide a real HP=0 capture showing the "GAME OVER" banner with sprites cleared.
