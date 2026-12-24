@@ -1,0 +1,8 @@
+{
+  "name": "fcdoom001",
+  "version": "1.0.0",
+  "description": "FACEDOOM - simplified auto-hit first-person shooter for NES (NROM / mapper 0)",
+  "private": true,
+  "scripts": { "test": "node tools/test.js" },
+  "devDependencies": { "jsnes": "3.1.0" }
+}

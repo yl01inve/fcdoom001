@@ -1,0 +1,17 @@
+Warning: Model "muse" not found for provider "llama21000". Using custom model id.
+FcDOOM001 v1 — 8-line review:
+
+**Works:**
+- Static hell corridor perspective reads: horizon + door + floor grid sell depth on NROM
+- HUD (HP bar/SCORE/WAVE) + `WAVE 01` / `GAME OVER` banners functional; HP 0 -> game-over triggers (shot 3)
+- Core loop functional: 3 lanes x 1 demon, far->mid->near advance, boss spawns wave 4 with larger sprite (shot 2) and always-hit on faced lane
+
+**Bugs/Risks:**
+- HUD truncation: top-right `WAVEO/WAVED` clipped — last digit off nametable/tile-ID, fix string length
+- No faced-lane feedback: LEFT/RIGHT logic invisible, reticle/gun locked center (all shots) — player can't tell target lane
+- Always-hit + no cooldown/ammo = hold A/B wins; zero aiming/skill, trivializes 3-lane design
+- No hit/bite feedback: no flash, shake, invulnerability; HP bar change unreadable during action; instant cheap damage at near
+- Boss reads poorly: olive palette blends into brown floor, centered but lane ownership unclear, no spawn telegraph
+
+**v2 Priority (fits ~6 CHR spare):**
+- Add 3-position reticle/gun (2 tiles) tied to facing + 8f cooldown / 6-shot ammo in faced-lane only — creates aim + resource decision with no map change

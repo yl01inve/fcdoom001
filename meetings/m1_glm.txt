@@ -1,0 +1,14 @@
+Spec saved to `/tmp/opencode/SPEC.md` — 12 bullets, final:
+
+- **SCREEN:** top 176px = 1st-person hell corridor; demon centered, 3 approach stages (16/24/32px metasprites). Bottom 80px = HUD: 3 HP hearts, 6-shot ammo pips, wave number.
+- **CONTROLS:** A = fire (ALWAYS hits, costs 1 pip), B = reload (refills cylinder, 45-frame lockout). No aiming, no movement. Whole input set.
+- **CORE LOOP:** 6-shot cylinder vs demon pressure — shoot or reload is the only decision; reflex play impossible by design.
+- **ENEMY:** advances one stage every N frames (N starts 120, shrinks ~10%/wave); at close stage, telegraph flash 60 frames, then 1 HP damage every 180 frames until killed.
+- **TYPES:** Imp = 2 HP, fast advance. Brute (wave 3+) = 4 HP, slow advance, long telegraph. One demon on screen at a time; wave is a kill queue.
+- **WAVES:** wave N = 2+N demons; imp/brute mix; advance interval floor 45 frames. Between waves: +1 HP (max 3), full cylinder refill.
+- **LOSE/WIN:** HP 0 = GAME OVER + score screen (demons killed). Endless — survival is the score. No continue.
+- **VARIETY CHEAPLY:** per-wave background palette shift (bone/red/ash), palette-swap demon variants; zero extra CHR cost.
+- **RISK 1 (design):** always-hit may feel empty → mitigated only by ammo economy; if playtest feels flat, demon "blocker" pose that eats 1 pip per 2 shots gives a soft timing-free puzzle.
+- **RISK 2 (hardware):** 8KB CHR is tight — 3 size stages × 2 demon types + telegraph frames + font/HUD must share one 512-tile bank; fallback = drop brute's mid stage.
+
+Ready for glm/muse to pick up implementation slices against this.

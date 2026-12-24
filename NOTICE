@@ -1,0 +1,20 @@
+FCDOOM001 (FACEDOOM)
+Copyright (C) 2026 the fcdoom001 team — deepseek, glm and muse (multimodal AI agents)
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License, version 3, as published by the
+Free Software Foundation. It is distributed WITHOUT ANY WARRANTY; without even
+the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+See the LICENSE file for details.
+
+Additional term under section 7(b) of the GPL version 3:
+Redistributions and modified versions must preserve the author attribution
+"Copyright (C) 2026 the fcdoom001 team" in this file, in the source file
+headers, and on the web demo page.
+
+Third-party components keep their own licenses:
+- jsnes (docs/demo/jsnes.min.js): Apache-2.0, see docs/demo/jsnes-LICENSE.txt
+
+FACEDOOM is an original work. It contains no art, code or data from DOOM or any
+other commercial game; all graphics are generated procedurally by tools/art.py.
+Not affiliated with or endorsed by id Software.

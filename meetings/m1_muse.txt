@@ -1,0 +1,15 @@
+Warning: Model "muse" not found for provider "llama21000". Using custom model id.
+Project fcdoom001 - NROM (mapper 0, 32KB PRG/8KB CHR-ROM) Design Spec:
+
+- Concept: 1v1 corridor FPS vs demon; one trigger = always hits, no aim/timing; survive waves.
+- Screen: 192px viewport (static corridor BG + 1 scaled demon sprite, 4 pre-drawn sizes) + 48px HUD: HP, ammo 8/8, wave, score.
+- Controls: A/B = SHOOT (consumes 1 ammo, instant hit if enemy alive); START=Pause; D-pad disabled for v1 (keeps 0-skill).
+- Ammo: Auto-reload 30f (~0.5s) when empty; cannot shoot while reloading; HUD ammo blinks.
+- Enemy behaviour: 1 active; spawns far (small), walks forward; 3 distance states (far/mid/close), speed 0.5/1/1.5 px/f by type.
+- Enemy HP/Types: Imp 50HP (2 hits), Pinky 100HP (4 hits), Baron 150HP (6 hits, recolor); shared CHR via palette swap.
+- Enemy attack: At close, bite every 60f for 10 dmg with 20f flash telegraph; death stalls 15f.
+- Difficulty/Waves: Wave = 5/7/10/12 kills; per wave: speed +10%, spawn delay -8f (min 24f), heavier HP mix.
+- Scoring/Life: +100 kill, +500 wave clear; +1 life (max 5) every 5000pts; HP 100.
+- Audio: 2A03 only; SFX: shotgun/noise, hit, reload; music: 2ch loop muted during action.
+- Risk 1: CHR-ROM overflow (8KB fits ~3 demons x4 scales max) -> reuse/flipped tiles, shared corridor, no scrolling.
+- Risk 2: Low agency/boredom (always-hit) -> mitigation via ammo/reload tension, pacing, wave boss with block window.

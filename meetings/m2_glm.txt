@@ -1,0 +1,17 @@
+Reviewed `src/main.s` (1301 lines) against the three captures. Verdict: solid v1 skeleton, ship-blocking HP-bar bug, one missing system.
+
+**Works**
+- Core loop is correct end-to-end: spawn → 3 depth bands → 12 dmg leak (clamped, +shake+sfx), fire w/ cooldown + muzzle flash, per-depth score 50/100/150, boss every 4th wave (`wave&3`), 8 HP boss cycling y 84→150 for 20 dmg, speed scaling floored at 22 frames.
+- Reticle (`aim_x`) tracks faced lane on the floor; hurt-flash and kill-puff positioned per lane/depth — lane feedback reads clearly in the play shot.
+- HUD/banner/GAME OVER all render; the row-1 PPU hack for jsnes is at least documented in-code.
+
+**Bugs / risks (concrete)**
+- Verified in `_v1_over.png`: HP bar still shows ~8 filled blocks at game over — `bar_tiles[0]` isn't a truly empty tile or msgbuf isn't re-blanked when hp=0. Fix before anything else.
+- No hit-stun: `step_enemies` decrements `e_timer` even while `e_hurt` is set, so shooting never delays a demon; at espeed 22 (wave 7+) near-band leaks are unavoidable. Either freeze timer during hurt or retune.
+- Boss soft-cycle: on contact it resets to y=84 instead of despawning — a lost boss fight becomes an unavoidable 20-dmg grind; consider contact = one hit then knockback/exit.
+- Spawns have no telegraph; at high wave speed the player gets ~0 reaction time on a new lane. Add a spawn flash at depth 0.
+- Captures are jsnes-only; the row-1 HUD workaround and cycle-timed anims are unverified on real HW/FCEUX — one hardware pass needed.
+- ~6 spare CHR tiles won't cover ammo pips + reload icon + boss intro; budget tile reuse now.
+
+**Top priority for v2**
+- Ammo/reload (limited mag, reload with vulnerability window) — it's the missing tension loop; without it the game is a pure reflex clicker and the other fixes are polish.

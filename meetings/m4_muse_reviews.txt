@@ -1,0 +1,7 @@
+Warning: Model "muse" not found for provider "llama21000". Using custom model id.
+- **GLM RIGHT:** honest NROM memo — CHR 512-tile budget with fallback (drop brute mid), palette-swap variety zero cost, 120→45 floor scaling, ammo-economy thesis explicitly flagged as RISK 1.
+- **GLM WRONG:** flatly ignores M1 lock it signed: spec says 1 demon kill-queue + 3 hearts + no boss + B=manual 45f reload — team locked 3 simultaneous lanes + HP 80 + boss every 4th + auto-reload. Unimplementable without fork.
+- **GLM WEAK:** numbers don't threaten: 60f telegraph → 180f/1HP bite + 45f floor = pillow; 2/4HP Imp/Brute distinction irrelevant when `always-hit` + no lane reticle spec. Elegant memo, wrong game. **Score 4/10.**
+- **DEEPSEEK RIGHT:** ships to spec-of-hardware: 40976b `4E 45 53 1A 02 01 00 00` NROM-256, ca65/ld65 repro, `spr+bg ≤256` proven, 8/16/16x24→32x32 metasprites with `lane_x/depth_y` correct, jsnes row-1 HUD hack documented, `test.js` 30 assertions + 1200f no-crash pass.
+- **DEEPSEEK WEAK:** holds to win: `FIRE_CD=8` + `A==B` + 6-shot `RELOAD=42` auto-refill = no decision, kills `shoot vs reload` tension GLM designed for; hold A clears 3 lanes.
+- **DEEPSEEK WEAK:** leaks unavoidable: `e_hurt` doesn't freeze `e_timer`, `espeed` floor 22 + `SPAWN_GAP 45/SPAWN_GRACE 26` invisible flash = grind; boss `b_y 84→150` loops for 20dmg soft-lock; HP bar still filled at GAME OVER (capture verified); jsnes-only, no HW/FCEUX pass. **Score 6/10** — strong engineering, shallow shooter.
