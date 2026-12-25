@@ -1,0 +1,16 @@
+Warning: Model "muse" not found for provider "llama21000". Using custom model id.
+Live build verified against ROM, source, WAD extraction and browser RAM:
+
+- **ROM:** 40976 bytes = 16 + 32K PRG + 8K CHR, header `4E 45 53 1A 02 01 00 00`, mapper 0 NROM-256, no WRAM/chips (`src/nes.cfg` only ZP+RAM). `build/chr.bin` 8192, `docs/demo/fcdoom001.nes` byte-identical.
+- **Map faithfully from shareware WAD:** `tools/mapdata.py` reads `E1M1` from `tools/doom1.wad` (467 verts, 475 linedefs, 138 things), rasterises one-sided linedefs to void side to `build/map.bin` 72×45 (511 solid), `px=1824 py=1248 pa=90` → `posx=7296 posy=4992 dir=64` north, as booted. `wall[(y//64)*W+x//64]` solid check shows 0 bad spawns.
+- **29 monsters at original positions:** `map.bin` `nmon=29` → types `9&255=9` sergeant ×16, `3004&255=188` zombieman ×9, `3001&255=185` imp ×4 matches WAD `Counter{9:16,3004:9,3001:4}` total 138 things. `init_monsters` *4 scaling verified, `mtype/mx/my/mhp/mstate` alive.
+- **Free-roam raycaster genuine:** `src/main.s` DDA `sdx/sdy/ddx/ddy/stepx/stepy/side/wall_at`, `zbuf[32]`, `sdist/div16/div24`, 8.8 fixed-point `walk` per-axis `probe` collision, `SPEED=96 TURN=3`, `colc` cast at `dir-(c-16)`, `draw_column` distance shading 4 levels (no blank tile), floor/ceiling, `blit` NMI forced-blank. Not lane/rail.
+- **Behaviour `idle→activate→chase→attack` present:** `mon_update` `mstate 1→2` at `MON_RANGE=12`, `mu_move` attempts both axes each tick (fixes deadlock), `probe` midpoint LOS, `mtimer=40` cooldown, per-type damage 4/6/9, `calc_mon` uses `smul16` signed 24-bit `40*|side|/fwd` with `q<16` reject (fixes mirror/edge/signed bugs). Billboards 16×16 2×2 CHR, per-type palettes, `zbuf` occlusion, OAM-capped.
+- **Playwright live gameplay genuine:** `meetings/play/play_fcdoom.py` serves `docs/demo/`, drives `nes.buttonDown(1,btn)` in headless Chromium, waits for non-blank canvas `nz>30000`. ZP addrs from `build/labels.txt` (`posx $16,posy $18,dir $1A,ammo $38,hp $36,mnum $47`) match `ram.json`: `start 7296,4992,64,50,100,29 → walk 5952 → turn 85 → walk2 7170,6533,85 → fire 49 → turn2 7056,7007,40` — movement/turn/fire all mutate live RAM, no page/console errors. Screenshots `web_*.png` 538×505 RGB and composite `playthrough.png` 3228×505 non-empty PNGs; `docs/*.png` 256×240 NES captures.
+- **Automated tests:** `node tools/test.js` → ALL TESTS PASSED (25): header, boot pos/facing, 29 types, no wall-spawn, walk + wall collision `16064→16405<16640`, turn, hitscan damages front `60→20`, blocked by wall, west-facing hitscan, chase x `16064→16040` and pure-y `4992→5328`, sprite side `north X52<128 south X212>128`, centre all facings `E16 N16 W16 S16`, attack `100→82`, death respawn, 2400-frame stability.
+- **Prior fixes retained:** mirror-flip, chase deadlock, edge bleed, blank shade, signed `mul16→smul16/div24` all present and tested.
+- **Disclosed limitations only:** 75 items parsed (`nitem=75` in `map.bin`) not pickable, imp fireball hitscan-approx, fixed 16×16 billboards (~8% fisheye), ~6Hz with forced-blank band — all explicitly disclosed in README; task goal only required map/monster positions/behaviour not reduced, which is satisfied.
+
+No broken claim; remaining simplifications are within NROM limits and honestly disclosed.
+
+VERDICT: PASS

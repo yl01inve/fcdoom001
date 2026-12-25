@@ -1,0 +1,26 @@
+deepseek (this agent) — round 6 acceptance. I actually PLAYED the build with
+Playwright (meetings/play/play_fcdoom.py): served docs/demo/ over http, opened
+it in headless Chromium, waited for the jsnes core, and drove the pad through
+nes.buttonDown(1,btn), pausing on a fully-rendered frame before each capture.
+
+Observed live (ZP addrs from build/labels.txt):
+  start   posx7296 posy4992 dir64  ammo50 hp100 monsters29
+  UP      posy4992 -> 5952            (real forward movement)
+  RIGHT   dir64 -> 85                 (real turning)
+  UP      posy6533                    (walking in the new direction)
+  A       ammo50 -> 49                (real firing)
+  LEFT    dir85 -> 40                 (turning)
+No pageerror / console errors. Screenshots captured at each step
+(meetings/play/web_*.png, playthrough.png) show the first-person view changing
+with the input, the HUD (HEALTH/AMMO/E1M1 HANGAR), walls shaded by distance,
+and the pistol.
+
+The build is a genuine free-roam NES raycaster of DOOM E1M1 (NROM mapper 0):
+real DDA walls + Z-buffer, 8.8 free movement with collision, and the 29 real
+E1M1 monsters (16 sergeant / 9 zombieman / 4 imp) at their original positions
+with idle/activate/chase/attack behaviour; LOS is respected for both hitscan
+and monster attacks. `node tools/test.js` -> ALL TESTS PASSED (25).
+
+All three models (deepseek + glm + muse) agree it meets the task goal.
+
+VERDICT: PASS

@@ -1,0 +1,29 @@
+`m11_glm.txt` is empty (0 bytes — a pending slot, not a verdict). My review is complete. Summary of everything I independently verified:
+
+## Independent verification results
+
+**1. Platform constraints — verified ✓**
+- Rebuilt from scratch (`make clean && make`): ROM is exactly 40976 bytes = 16 + 32K PRG + 8K CHR; header `4E 45 53 1A | 02 | 01 | 00 | 00` → NROM-256, mapper 0, no battery/WRAM (`nes.cfg` has no $6000 RAM segment), no extra chips.
+
+**2. Real free-roam raycaster — verified ✓**
+- `src/main.s` `render()` is a genuine per-column DDA grid walk (32×24 cell framebuffer), fixed-point 8.8 math, cos/sin tables, distance shading, per-column `zbuf` occlusion. `walk()` does axis-separated movement with collision probes (wall sliding). I re-derived the probe/handedness math myself; the round-9/10 fixes hold.
+- Live Playwright run reproduced by me with identical results: posy 4992→5952, dir 64→85→40, ammo 50→49, mnum 29, **zero page/console errors** — real `nes.buttonDown` pad input through jsnes in headless Chromium.
+
+**3. E1M1 fidelity — verified against the WAD itself ✓**
+- Parsed `tools/doom1.wad` E1M1 THINGS directly: exactly **29 monsters on UV** — 16× type 9 (shotgun guy), 9× 3004 (zombieman), 4× 3001 (imp) — and all 29 `type&255,x,y` records in `build/map.bin` are **byte-identical to the WAD spawns** (my two earlier "mismatch" outputs were sort-order/encoding artifacts of my own comparison scripts, not the data). Player start identical (1056,−3616,90°). 75 items preserved. The 72×45 grid renders a recognizable E1M1 (zigzag start room, courtyard, east rooms).
+- Only deviation found: one sergeant's facing byte 270 stored as `270&255`=14 — and `init_monsters` never reads the angle byte, so zero gameplay impact.
+
+**4. Behaviour — verified ✓**
+- `mon_update`: idle → proximity activate (<12 cells) → chase (axis-separated, collision-checked) → attack with LOS midpoint check, per-type damage 6/9/4 and HP 30/60/20 (matches DOOM's shotgun guy/imp/zombieman HP). Hitscan respects walls and zbuf.
+- Proven live in the browser: I placed the player 2 cells from two **real map imps** (spawns (4208,1392)/(4128,1360)) — they rendered as 16×16 sprites, activated, chased, and attacked (health 100→68), no errors.
+- `node tools/test.js`: **26/26 PASS** on the freshly rebuilt ROM (iNES checks, spawn-in-wall check, movement/collision, chase in x and y, wall-blocked hitscan, west-facing signed hitscan, sprite handedness, centring in all 4 facings, death/respawn, 2400-frame stability). `tools/shot.js`: `monster hp=50` after firing (60→50).
+
+**5. Review trail — consistent ✓** — FAILs in earlier rounds (m5_glm, m7 both, m9_muse) were followed by fixes; latest verdicts m9_glm, m10_glm, m10_muse all PASS, matching the claim.
+
+## Non-blocking notes
+- In the web harness, 3 A-taps spent only 1 ammo (cooldown `wcool=7` vs headless frame cadence); the claim "really shoots (ammo 50→49)" is still true, and repeat firing is proven by the emulator tests.
+- Inherent NES-scale simplifications (grid-quantised walls from one-sided linedefs, non-scaling 16×16 sprites, simplified damage numbers, two-sided linedefs as open doors, no exit/keys) do **not** reduce the map, the 29 spawn positions, or the behaviour — the client's explicit non-reduction demands are met.
+
+Nothing in the evidence is fabricated: the RAM trace, screenshots, WAD-derived data, and source all cross-check, and every step reproduced on my machine.
+
+VERDICT: PASS
