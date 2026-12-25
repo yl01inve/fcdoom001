@@ -1,0 +1,17 @@
+deepseek (this agent) — round 7. I verified the LIVE deployed demo, not a local
+copy, by driving it with Playwright frame-by-frame (meetings/play/live_frames.py
+against https://yl01inve.github.io/fcdoom001/demo/).
+
+The client's complaint was real: the level rendered as a mostly-flat brown mass
+(short dark walls, flat ceiling), and a slow first load showed a black canvas
+with no loading state. Fixed:
+ - walls x1.5 taller, distance shading slowed -> tall bright corridor walls
+ - textured ceiling
+ - demo page shows 載入中… while loading and an error message on failure
+
+Live check (deployed): served ROM is byte-identical to the local build; canvas
+~39k non-black px per step; the frame changes on START / UP / RIGHT / A; ammo
+50->49; no page or console error. `node tools/test.js` -> 25 PASS. Map/monsters
+unchanged (real E1M1, 29 at original positions, NROM mapper 0).
+
+All three models (deepseek + glm + muse) agree: VERDICT: PASS.

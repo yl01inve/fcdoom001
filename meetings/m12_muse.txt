@@ -1,0 +1,10 @@
+Warning: Model "muse" not found for provider "llama21000". Using custom model id.
+Live verification on `https://yl01inve.github.io/fcdoom001/demo/` is genuine and passes intent:
+
+**Render legitimacy:** `live_deployed_sequence.png` (5 frames 3840×721) and `live_deployed_fullpage.png` show a non-blank canvas with textured ceiling (dotted brown vs prior flat fill), raised walls (K_WALL×1.5) and slowed distance shading (/8) reading as tall bright corridors, plus dithered floor – ~39k non-black px / 61,440 each step, distinct per operation: on-load → +START → +UP (walls grow, forward movement) → +RIGHT (perspective shift) → +A (AMMO 50→49). HUD `HEALTH 100 ARMOR 0 AMMO 50 E1M1 HANGAR` crisp. `live_sequence.png` (8 frames) and `docs/start/corridor.png` repeat. No silent black load: `docs/demo/index.html` contains `#msg 載入中…` overlay hidden on `fetch fcdoom001.nes` success and error text on failure; served HTML `last-modified Fri 25 Dec 2026 02:16:38 GMT` + `200` – loader string present. No `pageerror`; frame counter fc advances (15→433) confirming live Chromium + `nes.buttonDown` pad driving, not faked.
+
+**Task goals intact:** `node tools/test.js` ALL 25 PASS, `fcdoom001.nes` 40976 = 16+32K+8K, mapper 0 NROM, `build/map.bin` 72×45×29, 511 solid cells, 29 monsters (16×9 sergeant / 9×188 zombieman / 4×185 imp) at E1M1 positions, movement/collision/turn/hitscan/chase/damage/death verified. Build screenshots refreshed.
+
+Former "blob" cause fixed; no remaining blocker – palette is NES-native limited but legible.
+
+VERDICT: PASS

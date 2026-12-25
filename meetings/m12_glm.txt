@@ -1,0 +1,23 @@
+## Verification summary
+
+**Legibility fixes — confirmed in source and in pixels**
+- `src/main.s:27` → `K_WALL=VIEW_H*384` (×1.5 wall height). Walls now occupy a tall band instead of a sliver.
+- Shading: `wdist+1` shifted right 3× (`lsr a` ×3 = /8 bucket, clamped to 4 shades) — near walls stay bright, far walls darken gradually. Visible in the corridor shot (near wall bright, far band darker).
+- Ceiling is textured (`@ceil` writes `floor_tile+1`, a distinct dotted tile) instead of a flat fill.
+- Demo page (`docs/demo/index.html`): `載入中…（首次載入 jsnes 與 ROM）` overlay, fetch checks `r.ok` and shows `載入失敗：<msg>（請重新整理）` on failure; overlay hidden once the ROM loads. No more silent black canvas.
+
+**Live site — verified independently, not from the provided captures**
+- `https://yl01inve.github.io/fcdoom001/demo/` → 200; served HTML contains the loader string; `jsnes.min.js` served (200).
+- Served `fcdoom001.nes`: 40,976 B, Last-Modified 2026-12-25 02:16:39, and **byte-identical to my local `make` build** (`cmp` clean).
+- From that identical ROM I ran `tools/shot.js` myself: start view, corridor, monster, fire — my renders match `docs/*.png` and the live captures frame-for-frame. The perspective is correct for the stated viewpoints (facing the hangar wall head-on gives a constant-height far wall with taller side walls at the edges — not a bug).
+
+**Rendering quality** — clearly a working raycaster now: textured ceiling/floor, distance-shaded checkerboard walls with correct height-vs-distance scaling, imp sprites in world space (`corridor.png` shows two, and HEALTH 091 there proves monsters attack), HUD (`HEALTH/AMMO/ARMOR/E1M1 HANGAR`), ammo 50→49 on fire. The live sequence shows the frame changing on START/UP/RIGHT/A. Palette is monochrome orange/brown — a NES background-palette constraint, but walls/floor/ceiling/sprites are distinctly readable, which was the complaint.
+
+**Task goal still met**
+- `node tools/test.js` → 25 PASS, ALL TESTS PASSED (incl. monster hurting player, health-0 restart, 2400-frame mixed-input run).
+- `build/map.bin` re-parsed: 72×45 grid, 29 monsters = 16× DoomEd 9 (sergeant) + 9× 3004 (zombieman) + 4× 3001 (imp) at original E1M1 THINGS positions, 75 items, player start ang 90 — extracted directly from the shareware WAD.
+- iNES header `4E 45 53 1A`, PRG=2 (32 KB), CHR=1 (8 KB), flags6/7=0 → **mapper 0 NROM**; 16+32768+8192 = 40,976 B exactly.
+
+Nothing remains that blocks the task goal. The client's complaint (featureless blob / silent black canvas) is genuinely fixed and the deployed site serves exactly the verified build.
+
+VERDICT: PASS
