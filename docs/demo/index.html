@@ -3,7 +3,9 @@
 <title>FCDOOM001 — FACEDOOM FC 網頁模擬器</title>
 <style>
 body{margin:0;background:#111;color:#ddd;font:14px/1.6 system-ui,sans-serif;text-align:center}
-canvas{width:min(96vw,768px);aspect-ratio:256/240;image-rendering:pixelated;background:#000}
+#wrap{position:relative;width:min(96vw,768px);margin:auto}
+canvas{width:100%;aspect-ratio:256/240;image-rendering:pixelated;background:#000;display:block}
+#msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#000;color:#fc6;font:16px/1.5 system-ui,sans-serif;text-align:center;padding:1em}
 button{font:inherit;margin:3px;padding:8px 14px;background:#333;color:#eee;border:1px solid #666;border-radius:6px;touch-action:none;user-select:none}
 #touch{display:none;justify-content:space-between;max-width:768px;margin:auto;padding:0 8px}@media(pointer:coarse){#touch{display:flex}}
 #touch button{width:56px;height:56px;padding:0}
@@ -11,7 +13,7 @@ button{font:inherit;margin:3px;padding:8px 14px;background:#333;color:#eee;borde
 </style>
 <h2>FCDOOM001 <small>DOOM E1M1 — free-roam raycaster — NROM / Mapper 0</small></h2>
 <div><button id="start">開始／暫停</button><button id="full">全螢幕</button><button id="snd">聲音：關</button></div>
-<canvas id="c" width="256" height="240"></canvas>
+<div id="wrap"><canvas id="c" width="256" height="240"></canvas><div id="msg">載入中…（首次載入 jsnes 與 ROM）</div></div>
 <div id="touch">
   <div><button data-k="up">↑</button><div class="grid"><button data-k="left">←</button><button data-k="right">→</button></div><button data-k="down">↓</button></div>
   <div><button data-k="b">B</button><br><button data-k="a">A</button><br><button data-k="start">START</button></div>
@@ -73,7 +75,9 @@ function loop(t) {
   while (acc >= FRAME) { if (ready) nes.frame(); acc -= FRAME; }
   ctx.putImageData(img, 0, 0); requestAnimationFrame(loop);
 }
-fetch('fcdoom001.nes', { cache: 'no-cache' }).then(r => r.arrayBuffer()).then(buf => {
-  rom = Array.from(new Uint8Array(buf), c => String.fromCharCode(c)).join(''); nes.loadROM(rom); ready = true; requestAnimationFrame(loop);
-});
+const msg = document.getElementById('msg');
+fetch('fcdoom001.nes', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(buf => {
+  rom = Array.from(new Uint8Array(buf), c => String.fromCharCode(c)).join(''); nes.loadROM(rom); ready = true;
+  msg.style.display = 'none'; requestAnimationFrame(loop);
+}).catch(err => { msg.textContent = '載入失敗：' + err.message + '（請重新整理）'; });
 </script></html>

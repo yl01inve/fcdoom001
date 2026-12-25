@@ -24,7 +24,7 @@ TURN=3
 MON_SPEED=24
 MON_RANGE=12
 MON_ATK=2
-K_WALL=VIEW_H*256
+K_WALL=VIEW_H*384
 
 .segment "HEADER"
   .byte $4E,$45,$53,$1A, 2, 1, $00, $00
@@ -860,6 +860,7 @@ draw_column:
   lda #VIEW_H
 : sta wbot
   lda wdist+1
+  lsr a
   lsr a
   lsr a
   cmp #4

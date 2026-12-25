@@ -100,8 +100,8 @@ def brick_shade():
 BRICK = [bg.add(brick_shade())[0] for _ in range(4)]
 FLOOR = bg.add(tile_from(["bbbbbbbb","b.b..b.b","bbbbbbbb","b.b..b.b",
                           "bbbbbbbb","b.b..b.b","bbbbbbbb","b.b..b.b"]))[0]
-CEIL  = bg.add(tile_from(["aaaaaaaa","aaaaaaaa","aaaaaaaa","aaaaaaaa",
-                          "aaaaaaaa","aaaaaaaa","aaaaaaaa","aaaaaaaa"]))[0]
+CEIL  = bg.add(tile_from(["aaaaaaaa","abaaaaaa","aaaaaaaa","aaabaaaa",
+                          "aaaaaaaa","abaaaaaa","aaaaaaaa","aaabaaaa"]))[0]
 SLIME = bg.add(tile_from(["aaaaaaaa","abbbbbba","abbbbbba","abbbbbba",
                           "abbbbbba","abbbbbba","abbbbbba","aaaaaaaa"]))[0]
 BLANK = FONT[' ']
