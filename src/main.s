@@ -24,6 +24,7 @@ TURN=3
 MON_SPEED=24
 MON_RANGE=12
 MON_ATK=2
+CPU_TURN=32
 K_WALL=VIEW_H*384
 
 .segment "HEADER"
@@ -83,6 +84,10 @@ mcell2:     .res 1
 wcool:      .res 1
 mtarget:    .res 1
 mbest:      .res 1
+cpu:        .res 1
+cpi:        .res 1
+win:        .res 1
+wtimer:     .res 1
 
 .segment "BSS"
 fb:         .res VIEW_H*32
@@ -157,13 +162,23 @@ reset:
 main_loop:
 : lda nmi_ready
   bne :-
+  lda win
+  bne @cleared
   lda health
   bne :+
   jmp reset
 :
   jsr read_pads
+  jsr cpu_toggle
+  lda cpu
+  beq @human
+  jsr cpu_control
+  jsr cpu_fire
+  jmp @moved
+@human:
   jsr move_player
   jsr player_fire
+@moved:
   jsr mon_update
   jsr render
   jsr draw_monsters
@@ -171,6 +186,42 @@ main_loop:
   lda #1
   sta nmi_ready
   jmp main_loop
+@cleared:
+  lda wtimer
+  bne @dec
+  jsr draw_win
+  lda #30
+  sta wtimer
+  jmp @keep
+@dec:
+  dec wtimer
+  bne @keep
+  jmp reset
+@keep:
+  lda #1
+  sta nmi_ready
+  jmp main_loop
+
+; SELECT toggles CPU auto-play
+cpu_toggle:
+  lda pad
+  and #BTN_SEL
+  beq @off
+  lda padprev
+  and #BTN_SEL
+  beq @press
+  rts
+@press:
+  lda cpu
+  eor #1
+  sta cpu
+  bne @reset_route
+  rts
+@reset_route:
+  lda #0
+  sta cpi
+@off:
+  rts
 
 nmi:
   pha
@@ -278,9 +329,125 @@ move_player:
   jsr walk
 : rts
 
+; ------------------------------------------------------------ CPU auto-play
+; Follows the build-time BFS waypoint list (cpu_path) from the start cell to
+; E1M1's exit; each step is a cardinal cell move, so it turns to the required
+; heading then walks. Reaching the last waypoint sets win.
+cpu_control:
+  lda cpi
+  cmp #cpu_path_len
+  bcs @reached
+  asl a
+  tay
+  lda cpu_path,y
+  sta tmp+3                        ; target col
+  lda cpu_path+1,y
+  sta tmp+4                        ; target row
+  lda posx+1
+  cmp tmp+3
+  bne @move
+  lda posy+1
+  cmp tmp+4
+  bne @move
+  inc cpi                          ; arrived at this waypoint
+  rts
+@move:
+  lda posx+1
+  cmp tmp+3
+  bcc @east
+  bne @west
+  lda posy+1
+  cmp tmp+4
+  bcc @north
+  lda #192                         ; south
+  jmp @got
+@north:
+  lda #64
+  jmp @got
+@east:
+  lda #0
+  jmp @got
+@west:
+  lda #128
+@got:
+  sta tmp+5                        ; desired heading
+  sec
+  sbc dir
+  beq @walk                        ; already facing it
+  cmp #128
+  bcs @right
+  cmp #CPU_TURN                    ; turn left by min(CPU_TURN,diff)
+  bcc :+
+  lda #CPU_TURN
+: clc
+  adc dir
+  sta dir
+  rts
+@right:
+  eor #$FF
+  clc
+  adc #1                           ; neg = 256 - diff
+  cmp #CPU_TURN
+  bcc :+
+  lda #CPU_TURN
+: sta tmp+6
+  lda dir
+  sec
+  sbc tmp+6
+  sta dir
+  rts
+@walk:
+  lda #SPEED
+  jsr walk
+  rts
+@reached:
+  lda #1
+  sta win
+  rts
+
+; fire only when a live monster is near the crosshair (saves ammo, aims)
+cpu_fire:
+  lda wcool
+  beq @go
+  rts
+@go:
+  lda ammo
+  beq @done
+  lda #0
+  sta mi
+@scan:
+  lda mi
+  cmp mnum
+  bcs @done
+  tax
+  lda mstate,x
+  beq @next
+  jsr calc_mon
+  bcc @next
+  lda mcol
+  sec
+  sbc #16
+  bpl @abs
+  eor #$FF
+  clc
+  adc #1
+@abs:
+  cmp #3
+  bcc @fire
+@next:
+  inc mi
+  jmp @scan
+@fire:
+  lda #BTN_A
+  sta pad
+  jsr player_fire
+@done:
+  rts
+
 ; walk: A = signed speed; move along dir, x then y, with cell collision
 walk:
   sta spd
+  sta tmp+8                      ; speed for mulspeed (X used a stale value before)
   ldx dir
   lda cos_lo,x
   sta tmp+2
@@ -499,6 +666,44 @@ draw_hud:
   inx
   bne :-
 : rts
+
+; draw the "level cleared" overlay (reached the E1M1 exit)
+draw_win:
+  bit $2002
+: bpl :-
+  lda #0
+  sta $2001
+  lda #$21
+  sta $2006
+  lda #$68
+  sta $2006
+  ldx #0
+: lda win_msg1,x
+  cmp #$FF
+  beq :+
+  sta $2007
+  inx
+  bne :-
+: bit $2002
+  lda #$21
+  sta $2006
+  lda #$A8
+  sta $2006
+  ldx #0
+: lda win_msg2,x
+  cmp #$FF
+  beq :+
+  sta $2007
+  inx
+  bne :-
+: lda ppumask_v
+  sta $2001
+  lda #0
+  sta $2005
+  sta $2005
+  rts
+win_msg1: .byte "  LEVEL  CLEARED", $FF
+win_msg2: .byte "  CPU  AUTO-PLAY", $FF
 
 ; ------------------------------------------------------------ render
 render:

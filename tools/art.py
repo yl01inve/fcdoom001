@@ -179,6 +179,9 @@ bytes_('mon_base', MON_BASE)
 bytes_('mon_tiles', MON_TILES)
 bytes_('wall_shade_tbl', WALLS + BRICK)
 bytes_('floor_tile', [FLOOR, CEIL, SLIME])
+path_inc = BUILD / 'path.inc'
+if path_inc.exists():
+    asm.extend(path_inc.read_text().splitlines())
 asm.append('map_data:')
 asm.append('  .incbin "map.bin"')
 asm.append('map_walls = map_data + 10')

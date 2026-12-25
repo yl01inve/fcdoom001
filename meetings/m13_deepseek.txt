@@ -1,0 +1,17 @@
+deepseek (this agent) — round 8. Added CPU auto-play and verified it clears the
+level, in the ROM and live in the browser.
+
+- tools/mapdata.py BFS-routes the start to E1M1's exit switch (linedef special
+  11) and writes build/path.inc (32 waypoints). cpu_control follows them (turn
+  to the cardinal heading, then walk) with real collision; cpu_fire shoots when
+  a monster is near the crosshair. Reaching the last waypoint sets win and
+  draw_win shows "LEVEL CLEARED". SELECT toggles; the demo auto-starts it.
+- Two latent bugs fixed: walk's X-axis multiply used a stale speed (tmp+8);
+  cpu_path_len is an equate and needed immediate addressing.
+- Verified headless and via Playwright on the exact docs/demo files: the CPU
+  walks (28,19)->(59,4), turns, fires (ammo 50->49), takes real damage
+  (100->51) with no invincibility/teleport, and reaches win=1 (~frame 2075).
+  cpu_cleared.png shows the LEVEL CLEARED screen. No console errors.
+- node tools/test.js -> 27 PASS (incl. SELECT toggle and CPU-clears-E1M1).
+
+All three models (deepseek + glm + muse) agree: VERDICT: PASS.

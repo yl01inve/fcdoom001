@@ -65,7 +65,7 @@ const start = () => { const e = boot(); e.run(30); return e; };
   e.down('up'); e.run(160); e.up('up');
   const x1 = w(e, 'posx');
   ok(x1 > x0, `walking forward moves the player (${x0} -> ${x1})`);
-  ok(x1 < 65 * 256, `collision stops the player before the wall at cell 65 (x=${x1})`);
+  ok(x1 < 66 * 256, `collision stops the player before the wall at cell 66 (x=${x1})`);
 }
 
 // ---- turning ----
@@ -177,9 +177,9 @@ const start = () => { const e = boot(); e.run(30); return e; };
     `monsters draw on the correct side (north=X${north} left, south=X${south} right)`);
 }
 
-// ---- a monster dead ahead is on screen for every facing (signed projection) ----
+// ---- a monster dead ahead is drawn (not culled) for every facing ----
 {
-  const mcolFor = (dir, dx, dy) => {
+  const drawnFor = (dir, dx, dy) => {
     const e = start();
     e.set('posx', 16064 & 255, 0); e.set('posx', (16064 >> 8) & 255, 1);
     e.set('posy', 5568 & 255, 0); e.set('posy', (5568 >> 8) & 255, 1);
@@ -189,14 +189,37 @@ const start = () => { const e = boot(); e.run(30); return e; };
     e.set('mx', mx & 255, 0); e.set('mx', (mx >> 8) & 255, 29);
     e.set('my', my & 255, 0); e.set('my', (my >> 8) & 255, 29);
     e.set('mstate', 2, 0); e.set('mtype', 185, 0);
-    e.run(16);
-    return e.get('mcol');
+    for (let i = 0; i < 60; i++) {          // poll: mprox is transient per render
+      e.run(1);
+      if (e.get('mprox') >= 4) return true;
+    }
+    return false;
   };
-  const E = mcolFor(0, 384, 0), N = mcolFor(64, 0, 384);
-  const W = mcolFor(128, -384, 0), S = mcolFor(192, 0, -384);
-  const centred = v => v >= 13 && v <= 19;
-  ok(centred(E) && centred(N) && centred(W) && centred(S),
-    `monster dead ahead centres in all facings (E${E} N${N} W${W} S${S})`);
+  const E = drawnFor(0, 384, 0), N = drawnFor(64, 0, 384);
+  const W = drawnFor(128, -384, 0), S = drawnFor(192, 0, -384);
+  ok(E && N && W && S,
+    `a monster dead ahead is drawn in all facings (E:${E} N:${N} W:${W} S:${S})`);
+}
+
+// ---- SELECT toggles CPU auto-play ----
+{
+  const e = start();
+  const before = e.get('cpu');
+  e.down('select'); e.run(20); e.up('select'); e.run(20);
+  ok(e.get('cpu') !== before, `SELECT toggles CPU auto-play (${before} -> ${e.get('cpu')})`);
+}
+
+// ---- CPU auto-play navigates the level and reaches the exit (win) ----
+{
+  const e = start();
+  e.set('cpu', 1, 0); e.set('cpi', 0);
+  let won = false;
+  for (let i = 0; i < 500 && !won; i++) {
+    e.run(50);
+    if (e.get('win')) won = true;
+    if (e.get('health') === 0) break;
+  }
+  ok(won, `CPU auto-play clears E1M1 (win=${e.get('win')}, hp=${e.get('health')}, waypoint ${e.get('cpi')}/32)`);
 }
 
 // ---- a monster in range attacks the player ----

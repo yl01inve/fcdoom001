@@ -1,0 +1,20 @@
+All checks complete. Here is my assessment.
+
+## Judgment
+
+**Verified genuine — independent reproduction, not just trust in the report:**
+
+1. **Fresh build + tests**: `make clean && make` regenerates map/CHR/`path.inc` from `tools/doom1.wad` and relinks; `make test` → 27/27 PASS, including "SELECT toggles CPU" and "CPU auto-play clears E1M1 (win=1, hp=51, waypoint 32/32)".
+2. **Independent web run**: my own Playwright run against the exact `docs/demo` files (server + script re-written by me) reproduced the claim: CPU auto-engages, walks all 32 waypoints `(28,19)→(59,4)`, hp 100→74→51, ammo 50→49, `win=1`, zero page/console errors.
+3. **Route is honest**: I validated every cell of `cpu_path` against `build/map.bin` walls — including a cell-by-cell simulation of the CPU's axis-aligned walk — zero solid cells touched; start cell = Player1Start; exit cell (59,4) is open and is the nearest reachable cell to E1M1's real exit switch (linedef special 11 midpoint). No wall clipping.
+4. **No cheating (source-audited)**: `posx/posy` are written *only* in `reset` (spawn) and `walk` (collision-probed movement shared with the human player) — `cpu_control` never teleports; `cpu_fire` sets BTN_A and calls the player's own `player_fire` (ammo cost, cooldown, zbuf wall-occlusion, damage); `win=1` only after the player's *cell* equals the exit waypoint, i.e. after physically walking the whole map. Health genuinely drops to 51 through the normal `hurt_player` path — no invincibility.
+5. **Both bug fixes are real**: `walk` now sets `tmp+8` before both `mulspeed` calls; `cmp #cpu_path_len` uses immediate addressing.
+6. **Post-win attract loop verified live**: win screen (~0.5 s) → `reset` → the zero-page clear (`sta $000,x`) wipes `win/cpu/cpi` → level restarts → the page's `setInterval` re-taps SELECT; 25 s after my win, a fresh run was already back at cpi=20/hp=82. The "re-engages CPU so the attract mode loops" claim holds.
+7. **Screenshots are consistent**: `cpu_cleared.png` shows LEVEL CLEARED / CPU AUTO-PLAY with HEALTH 051 / AMMO 49 — exactly the RAM values observed; `cpu_progress.png` shows real corridor rendering, monsters, and HUD along the journey.
+
+**Minor caveats (disclosed, not disqualifying):**
+- "Win" means stepping onto the exit-switch cell rather than pressing the switch — a design simplification for the demake, clearly disclosed ("Reaching the last waypoint sets win"; README says 走到出口開關位置即過關).
+- The route is BFS-precomputed at build time and stored in ROM — exactly as claimed; runtime execution (turn/walk/fire, collision, damage) is fully autonomous on the emulated console.
+- Combat is conservative: only ~1 shot fired on the whole run (fires only when a live monster is within ~3 px of the crosshair). Real combat, just fight-avoidant; the client asked for reaching 過關, which it does.
+
+VERDICT: PASS

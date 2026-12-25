@@ -12,7 +12,7 @@ button{font:inherit;margin:3px;padding:8px 14px;background:#333;color:#eee;borde
 .grid{display:grid;grid-template-columns:repeat(2,34px);gap:2px;justify-content:center;margin:auto}
 </style>
 <h2>FCDOOM001 <small>DOOM E1M1 — free-roam raycaster — NROM / Mapper 0</small></h2>
-<div><button id="start">開始／暫停</button><button id="full">全螢幕</button><button id="snd">聲音：關</button></div>
+<div><button id="auto">自動遊玩（CPU）</button><button id="start">開始／暫停</button><button id="full">全螢幕</button><button id="snd">聲音：關</button></div>
 <div id="wrap"><canvas id="c" width="256" height="240"></canvas><div id="msg">載入中…（首次載入 jsnes 與 ROM）</div></div>
 <div id="touch">
   <div><button data-k="up">↑</button><div class="grid"><button data-k="left">←</button><button data-k="right">→</button></div><button data-k="down">↓</button></div>
@@ -20,6 +20,7 @@ button{font:inherit;margin:3px;padding:8px 14px;background:#333;color:#eee;borde
 </div>
 <p>鍵盤：<b>↑ ↓／W S＝前進後退</b>，<b>← →／A D＝左右轉身</b>，<b>K／Space＝開槍</b>，Enter＝START　　支援手把　　<a href="fcdoom001.nes" style="color:#fc6">下載 .nes</a></p>
 <p>第一人稱射線投影（raycasting）引擎，<b>可自由走動、自由轉向</b>，完整收錄 DOOM 共享版 E1M1「Hangar」的地形、29 隻怪物的原始出現位置，以及牠們的巡邏／追擊／攻擊行為。準星對準怪物按開槍才會命中；怪物靠近會主動攻擊，血量歸零即重新開始。</p>
+<p><b>CPU 自動遊玩</b>：載入後自動開始，CPU 會自己尋路、避牆、射擊怪物並走到 E1M1 出口，抵達即顯示「LEVEL CLEARED」。也可按 <b>SELECT</b>／「自動遊玩（CPU）」按鈕切換。</p>
 <p><small>Copyright © 2026 fcdoom001 專案（deepseek + glm + muse 三方協作）　授權：GPL-3.0（須保留署名，見 NOTICE）　模擬器核心 <a href="jsnes-LICENSE.txt" style="color:#fc6">jsnes（Apache-2.0）</a></small></p>
 <script src="jsnes.min.js"></script>
 <script>
@@ -64,6 +65,9 @@ function ensureAudio() {
   document.getElementById('snd').textContent = '聲音：開';
 }
 document.getElementById('start').onclick = e => { ensureAudio(); tap('start'); e.target.blur(); };
+let autoWanted = true;
+document.getElementById('auto').onclick = e => { ensureAudio(); autoWanted = false; tap('select'); e.target.blur(); };
+setInterval(() => { if (ready && autoWanted && !nes.cpu.mem[0x52]) tap('select'); }, 1500);
 document.getElementById('full').onclick = () => document.getElementById('c').requestFullscreen?.();
 document.getElementById('snd').onclick = e => {
   ensureAudio(); muted = !muted; muted ? audio.suspend() : audio.resume();
@@ -79,5 +83,6 @@ const msg = document.getElementById('msg');
 fetch('fcdoom001.nes', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(buf => {
   rom = Array.from(new Uint8Array(buf), c => String.fromCharCode(c)).join(''); nes.loadROM(rom); ready = true;
   msg.style.display = 'none'; requestAnimationFrame(loop);
+  setTimeout(() => tap('select'), 500);   // start CPU auto-play (press SELECT)
 }).catch(err => { msg.textContent = '載入失敗：' + err.message + '（請重新整理）'; });
 </script></html>

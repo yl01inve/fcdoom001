@@ -67,6 +67,47 @@ def main():
         if 0 <= c < W and 0 <= r < H: wall[r*W+c] = 0
     clear(px, py)
     for _t, _x, _y, _a in mon: clear(_x, _y)
+    for _t, _x, _y, _a in itm: clear(_x, _y)
+
+    # ---- CPU auto-play route: BFS from the start to E1M1's exit (linedef
+    # special 11, the exit switch), then store the waypoints for the ROM. ----
+    def solid(c, r): return not (0 <= c < W and 0 <= r < H) or wall[r*W+c]
+    start = (px // CELL, py // CELL)
+    # exit switch midpoint (from LINEDEFS special 11) -> nearest reachable cell
+    ex = ey = None
+    for v1, v2, fl, sp, tg, fr, bk in LD:
+        if sp == 11:
+            x1, y1 = V[v1]; x2, y2 = V[v2]
+            ex, ey = (x1 + x2) // 2 - minx, (y1 + y2) // 2 - miny
+            break
+    from collections import deque
+    dist = {start: 0}; par = {}; q = deque([start])
+    while q:
+        c, r = q.popleft()
+        for dc, dr in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            n = (c + dc, r + dr)
+            if n not in dist and not solid(*n):
+                dist[n] = dist[(c, r)] + 1; par[n] = (c, r); q.append(n)
+    if ex is None or not dist:
+        sys.exit('cannot find an exit / route')
+    swc, swr = ex // CELL, ey // CELL
+    goal = min(dist, key=lambda p: (abs(p[0] - swc) + abs(p[1] - swr), p[1], p[0]))
+    path = []; cur = goal
+    while cur != start:
+        path.append(cur); cur = par[cur]
+    path.append(start); path.reverse()
+    # drop points that are collinear (keep every corner) to shorten the list
+    simp = [path[0]]
+    for i in range(1, len(path) - 1):
+        a, b, c = simp[-1], path[i], path[i + 1]
+        if (b[0] - a[0], b[1] - a[1]) != (c[0] - b[0], c[1] - b[1]):
+            simp.append(b)
+    simp.append(path[-1])
+    (ROOT / 'build' / 'path.inc').write_text(
+        'exit_col = %d\nexit_row = %d\ncpu_path_len = %d\ncpu_path:\n' % (goal[0], goal[1], len(simp)) +
+        '  .byte ' + ','.join('%d,%d' % p for p in simp) + '\n')
+    print('cpu route: start %s -> exit %s (%d cells, %d waypoints)'
+          % (start, goal, len(path), len(simp)))
     def rec(lst):
         b = bytearray()
         for t, x, y, a in lst: b += struct.pack('<BHHB', t & 255, x, y, a & 255)

@@ -1,0 +1,16 @@
+Warning: Model "muse" not found for provider "llama21000". Using custom model id.
+**Findings**
+
+- Build-time route verified: BFS from (28,19) to nearest walkable to exit switch (57,1, special 11) → goal (59,4), 57 cells (56 steps) compressed to 32 collinear-free waypoints. `build/path.inc` → folded into `build/data.inc` → PRG offset 17541. No wall in path, all segments cardinal and open. Claim 57/32 true (inclusive count).
+- ROM `fcdoom001.nes` == `docs/demo/fcdoom001.nes` (md5 759acbd9), mapper 0. `make test` PASS 27/27 including explicit `CPU auto-play clears E1M1 (win=1,hp=51,32/32)`.
+- `src/main.s` `cpu_control` verified: `cmp #cpu_path_len` immediate, per-frame check `posx+1/posy+1 == target` → `inc cpi`, else cardinal X-first desired heading (0/64/128/192), diff=`desired-dir`, clamp turn `min(CPU_TURN=32,diff)` to land exactly, then `jsr walk` with `SPEED=96` and `probe` collision. No direct `posx/posy` writes, no teleport: instrumented run max step ≈19/frame, 0 teleports >400, all 32 waypoints visited, win at (59,4) frame ~2075.
+- No invincibility: `main_loop` always `jsr mon_update` → `hurt_player`; run shows 9 damage events 100→51, 51 at win. `mon_update` LOS check and `MON_ATK` still enforced. No health/ammo increase except reset. `wcool`/`ammo` respected.
+- Combat real: `cpu_fire` scans `mnum=29` via `calc_mon`, `mcol` within 3 → `BTN_A`+`player_fire` (zbuf/wall-occluded, `mbest` nearest, `mhp-=10`). Ammo 50→49 observed; kills 0 in sample (10dmg vs 30/60hp needs 3-6 hits) but firing path exercised, not fake kill.
+- `SELECT` toggle verified (`pad`/`padprev` edge, `eor #1`, reset `cpi=0` on enable). `cpu_toggle`/`cpu_fire` separate, no ZP conflict beyond intended `tmp`.
+- Win: `cpi>=len` → `win=1` → `draw_win` "LEVEL CLEARED"/"CPU AUTO-PLAY" (30f `wtimer` then `jmp reset` zeroes ZP, health 100). `docs/demo/index.html` `setTimeout(tap select,500)` + `setInterval(1500) mem[0x52]==0 ? tap select` → auto-start and attract loop, matches `play_cpu.py` polling ZP $52/$53/$54/$36/$38.
+- Two bug fixes present: `walk` `sta tmp+8` before both X and Y `mulspeed`; `cpu_path_len` immediate.
+- **No broken claim**: evidence `cpi=1→32, hp 100→51, ammo 50→49, win=1` reproducible. Minor note: CPU turn 32 vs human 3 is intentional AI advantage, not teleport/invincibility, documented.
+
+Genuine autonomous navigation + real combat, no teleport/wallhack/godmode.
+
+VERDICT: PASS

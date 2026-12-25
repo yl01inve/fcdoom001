@@ -39,3 +39,12 @@ node tools/shot.js          # writes build/shot_*.ppm
   then `walls[W*H]` (1=solid), then monsters and items as `{u8 type,u16 x,u16 y,u8 ang}`.
 - Monster behaviour lives in `mon_update` (idle->activate->chase->attack);
   rendering in `draw_one_mon` via `calc_mon`; hitscan in `player_fire`.
+- CPU auto-play: `tools/mapdata.py` BFS-routes start->E1M1 exit switch and
+  writes `build/path.inc` (`cpu_path`, `cpu_path_len`, `exit_col/row`), which
+  `art.py` folds into `data.inc`. `cpu_control` follows the waypoints (cardinal
+  cell steps: turn then walk); reaching the end sets `win`, and `draw_win`
+  shows "LEVEL CLEARED". `cpu_fire` fires when a monster is near the crosshair.
+  SELECT toggles `cpu`. NB: `cpu_path_len` is an equate -> use `#cpu_path_len`.
+- `walk` needs `tmp+8` (speed) set before mulspeed; it used to be stale for the
+  X axis. Away from walls: `mprox`/`mcol` are transient per render — poll them
+  in tests rather than reading once.
