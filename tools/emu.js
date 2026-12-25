@@ -31,6 +31,21 @@ function boot() {
       }
       fs.writeFileSync(file, Buffer.concat([Buffer.from('P6 256 240 255\n'), out]));
     },
+    // The renderer blanks the screen while blitting, so capture the frame with
+    // the most visible pixels over the next n frames (avoids blank captures).
+    shotBest(file, n = 24) {
+      let best = null, score = -1;
+      for (let i = 0; i < n; i++) {
+        this.run(1);
+        if (!fb) continue;
+        const seen = new Set();
+        for (let k = 0; k < 256 * 240; k++) seen.add(fb[k]);
+        if (seen.size > score) { score = seen.size; best = fb.slice(); }
+      }
+      const saved = fb; fb = best;
+      this.shot(file);
+      fb = saved;
+    },
   };
 }
 module.exports = { boot };

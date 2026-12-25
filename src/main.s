@@ -1,6 +1,6 @@
-; FCDOOM001 - "FACEDOOM" - simplified first-person shooter for NROM-256 (mapper 0).
+; FCDOOM001 - DOOM E1M1 recreation for NROM-256 (mapper 0).
 ; Copyright (C) 2026 fcdoom001 team (deepseek + glm + muse). GPL-3.0-only.
-; No mapper, no expansion audio, no cart RAM, no CHR-ROM banking.
+; Free-movement first-person raycaster. No mapper, no extra chips, no cart RAM.
 .macpack longbranch
 .include "charmap.inc"
 
@@ -13,20 +13,21 @@ BTN_DOWN=$04
 BTN_LEFT=$02
 BTN_RIGHT=$01
 
-G_TITLE=0
-G_PLAY=1
-G_OVER=2
-
-MAXHP=80
-FIRE_CD=8
-SPAWN_GAP=45
-MAXAMMO=6
-RELOAD=42
-SPAWN_GRACE=26
-BITE_TELE=34
+MT_SGT=9
+MT_IMP=185
+MT_ZOM=188
+MAP_W=72
+MAP_H=45
+VIEW_H=24
+SPEED=96
+TURN=3
+MON_SPEED=24
+MON_RANGE=12
+MON_ATK=2
+K_WALL=VIEW_H*256
 
 .segment "HEADER"
-  .byte $4E,$45,$53,$1A, 2, 1, $00, $00      ; "NES": 32K PRG, 8K CHR, mapper 0
+  .byte $4E,$45,$53,$1A, 2, 1, $00, $00
 .segment "CHARS"
   .incbin "chr.bin"
 
@@ -35,66 +36,65 @@ frame:      .res 1
 nmi_ready:  .res 1
 ppumask_v:  .res 1
 ppuctrl_v:  .res 1
-shake:      .res 1
-rng:        .res 2
 ptr:        .res 2
-tmp:        .res 4
-dv_lo:      .res 1
-dv_hi:      .res 1
+tmp:        .res 10
 pad:        .res 2
 padprev:    .res 2
 padnew:     .res 2
-oam_i:      .res 1
-m_ox:       .res 1
-m_oy:       .res 1
-m_face:     .res 1
-m_pal:      .res 1
-m_dx:       .res 1
-m_dy:       .res 1
-m_tile:     .res 1
-m_attr:     .res 1
-vlen:       .res 1
-gstate:     .res 1
-paused:     .res 1
-btimer:     .res 1
-hp:         .res 1
-score:      .res 2
-wave:       .res 1
-aim:        .res 1
-firecd:     .res 1
-flash_t:    .res 1
+posx:       .res 2
+posy:       .res 2
+dir:        .res 1
+colc:       .res 1
+rdx:        .res 2
+rdy:        .res 2
+mapx:       .res 1
+mapy:       .res 1
+stepx:      .res 1
+stepy:      .res 1
+diff:       .res 1
+ddx:        .res 2
+ddy:        .res 2
+sdx:        .res 2
+sdy:        .res 2
+side:       .res 1
+wdist:      .res 2
+wtop:       .res 1
+wbot:       .res 1
+mul:        .res 4
+health:     .res 1
+armor:      .res 1
 ammo:       .res 1
-reload_t:   .res 1
-pain:       .res 1
-painpal:    .res 1
-mapmode:    .res 1
-spawn_left: .res 1
-spawn_timer:.res 1
-espeed:     .res 1
-loopd:      .res 1
-loopl:      .res 1
-e_act:      .res 3
-e_depth:    .res 3
-e_hp:       .res 3
-e_timer:    .res 3
-e_hurt:     .res 3
-e_bite:     .res 3
-b_act:      .res 1
-b_hp:       .res 1
-b_y:        .res 1
-fx_t:       .res 6
-fx_x:       .res 6
-fx_y:       .res 6
-mus_on:     .res 1
-mus_step:   .res 1
-mus_t:      .res 1
-sfx_p:      .res 1
-sfx_pt:     .res 1
+weapon:     .res 1
+spd:        .res 1
+mcx:        .res 2
+mcy:        .res 2
+mfwd:       .res 2
+mrt:        .res 2
+mcol:       .res 1
+mhgt:       .res 1
+mang:       .res 1
+mi:         .res 1
+mnum:       .res 1
+mprox:      .res 1
+mmx:        .res 2
+mmy:        .res 2
+mcell:      .res 1
+mcell2:     .res 1
+wcool:      .res 1
+mtarget:    .res 1
+mbest:      .res 1
 
 .segment "BSS"
+fb:         .res VIEW_H*32
 vbuf:       .res 128
-msgbuf:     .res 32
-bbuf:       .res 16
+zbuf:       .res 32
+mx:         .res 58
+my:         .res 58
+mtype:      .res 29
+mstate:     .res 29
+mhp:        .res 29
+mtimer:     .res 29
+ipick:      .res 10
 
 .segment "CODE"
 reset:
@@ -111,8 +111,9 @@ reset:
   bit $2002
 : bit $2002
   bpl :-
-  txa
-: sta $00,x
+  lda #0
+  ldx #0
+: sta $000,x
   sta $0100,x
   sta $0300,x
   sta $0400,x
@@ -121,41 +122,52 @@ reset:
   sta $0700,x
   inx
   bne :-
-: bit $2002
-  bpl :-
-  lda #$1D
-  sta rng
-  lda #$A7
-  sta rng+1
-  jsr sound_init
+  bit $2002
   lda #%10010000
   sta ppuctrl_v
-  jsr goto_title
+  jsr clear_oam
+  jsr load_palettes
+  jsr draw_hud
+  lda #<7296
+  sta posx
+  lda #>7296
+  sta posx+1
+  lda #<4992
+  sta posy
+  lda #>4992
+  sta posy+1
+  lda #64
+  sta dir
+  lda #100
+  sta health
+  lda #0
+  sta armor
+  sta weapon
+  lda #50
+  sta ammo
+  lda #0
+  sta wcool
+  jsr init_monsters
+  lda #%00011110
+  sta ppumask_v
+  sta $2001
+  lda ppuctrl_v
+  sta $2000
 
 main_loop:
 : lda nmi_ready
   bne :-
+  lda health
+  bne :+
+  jmp reset
+:
   jsr read_pads
-  jsr rand
-  lda #0
-  sta vlen
-  sta vbuf
-  lda gstate
-  cmp #G_TITLE
-  beq @title
-  cmp #G_PLAY
-  beq @play
-  jsr step_over
-  jsr draw_over
-  jmp @post
-@title:
-  jsr step_title
-  jsr draw_title
-  jmp @post
-@play:
-  jsr step_play
-  jsr draw_play
-@post:
+  jsr move_player
+  jsr player_fire
+  jsr mon_update
+  jsr render
+  jsr draw_monsters
+  jsr blit
   lda #1
   sta nmi_ready
   jmp main_loop
@@ -167,61 +179,22 @@ nmi:
   tya
   pha
   lda nmi_ready
-  beq @audio
+  beq @d
   lda #0
   sta $2003
   lda #>$0200
   sta $4014
-  ldx #0
-@blk:
-  lda vbuf,x
-  beq @flushed
-  bit $2002
-  sta $2006
-  lda vbuf+1,x
-  sta $2006
-  ldy vbuf+2,x
-  inx
-  inx
-  inx
-@byte:
-  lda vbuf,x
-  sta $2007
-  inx
-  dey
-  bne @byte
-  beq @blk
-@flushed:
   lda #0
-  sta vbuf
-  bit $2002
+  sta $2005
+  sta $2005
   lda ppuctrl_v
   sta $2000
-  lda #0
-  sta $2005
-  lda shake
-  beq @noshake
-  dec shake
-  and #2
-  clc
-  adc #1
-@noshake:
-  sta $2005
   lda ppumask_v
-  ldx pain
-  beq :+
-  ora #$20                ; red colour emphasis = pain flash
-: sta $2001
+  sta $2001
   lda #0
   sta nmi_ready
-@audio:
-  lda ppumask_v
-  beq :+
-  lda ppuctrl_v
-  sta $2000
-:
+@d:
   inc frame
-  jsr sound_tick
   pla
   tay
   pla
@@ -230,7 +203,14 @@ nmi:
 irq:
   rti
 
-; ------------------------------------------------------------ utilities
+clear_oam:
+  lda #$F8
+  ldx #0
+: sta $0200,x
+  inx
+  bne :-
+  rts
+
 read_pads:
   lda pad
   sta padprev
@@ -249,19 +229,12 @@ read_pads:
   lda pad+1
   cmp tmp+1
   bne @again
-  ldx #1
-: lda padprev,x
-  eor #$FF
-  and pad,x
-  sta padnew,x
-  dex
-  bpl :-
   rts
 strobe:
   lda #1
   sta $4016
   sta pad+1
-  lsr
+  lsr a
   sta $4016
 : lda $4016
   and #3
@@ -274,75 +247,207 @@ strobe:
   bcc :-
   rts
 
-rand:
-  ldy #3
-: lda rng
-  asl
-  rol rng+1
-  bcc :+
-  eor #$39
-: sta rng
-  dey
-  bne :--
-  lda rng
-  eor rng+1
+; ------------------------------------------------------------ movement
+move_player:
+  lda pad
+  and #BTN_LEFT
+  beq :+
+  lda dir
+  sec
+  sbc #TURN
+  sta dir
+: lda pad
+  and #BTN_RIGHT
+  beq :+
+  lda dir
+  clc
+  adc #TURN
+  sta dir
+: lda pad
+  and #BTN_UP
+  beq :+
+  lda #SPEED
+  jsr walk
+: lda pad
+  and #BTN_DOWN
+  beq :+
+  lda #SPEED
+  eor #$FF
+  clc
+  adc #1
+  jsr walk
+: rts
+
+; walk: A = signed speed; move along dir, x then y, with cell collision
+walk:
+  sta spd
+  ldx dir
+  lda cos_lo,x
+  sta tmp+2
+  lda cos_hi,x
+  sta tmp+3
+  jsr mulspeed
+  clc
+  lda posx
+  adc tmp+0
+  sta mcx
+  lda posx+1
+  adc tmp+1
+  sta mcy
+  lda mcy
+  sta tmp+6
+  lda posy+1
+  sta tmp+7
+  jsr probe
+  bne @skipx
+  lda mcx
+  sta posx
+  lda mcy
+  sta posx+1
+@skipx:
+  lda spd
+  sta tmp+8
+  ldx dir
+  lda sin_lo,x
+  sta tmp+2
+  lda sin_hi,x
+  sta tmp+3
+  jsr mulspeed
+  clc
+  lda posy
+  adc tmp+0
+  sta mcx
+  lda posy+1
+  adc tmp+1
+  sta mcy
+  lda posx+1
+  sta tmp+6
+  lda mcy
+  sta tmp+7
+  jsr probe
+  bne @skipy
+  lda mcx
+  sta posy
+  lda mcy
+  sta posy+1
+@skipy:
   rts
 
-vpush:                      ; A=hi Y=lo tmp=len, data from (ptr)
-  ldx vlen
-  sta vbuf,x
-  tya
-  sta vbuf+1,x
-  lda tmp
-  sta vbuf+2,x
+; probe: cell (col=tmp+6, row=tmp+7) -> A = 0 open / 1 solid
+probe:
+  lda tmp+6
+  cmp #MAP_W
+  bcs @solid
+  lda tmp+7
+  cmp #MAP_H
+  bcs @solid
+  lda tmp+7
+  asl a
+  tay
+  lda rowbase,y
+  sta tmp+8
+  lda rowbase+1,y
+  sta tmp+9
+  clc
+  lda tmp+8
+  adc tmp+6
+  sta tmp+8
+  lda tmp+9
+  adc #0
+  sta tmp+9
+  clc
+  lda #<map_walls
+  adc tmp+8
+  sta ptr
+  lda #>map_walls
+  adc tmp+9
+  sta ptr+1
   ldy #0
-: lda (ptr),y
-  sta vbuf+3,x
-  inx
-  iny
-  cpy tmp
-  bne :-
-  inx
-  inx
-  inx
-  stx vlen
-  lda #0
-  sta vbuf,x
+  lda (ptr),y
+  rts
+@solid:
+  lda #1
   rts
 
-screen_off:
-: lda nmi_ready
-  bne :-
+; mulspeed: (tmp+2/tmp+3 signed 16 dir) * tmp+8 (signed 8 speed) >> 8 -> tmp+0/tmp+1
+mulspeed:
+  lda tmp+2
+  sta tmp+4
+  lda tmp+3
+  sta tmp+5
   lda #0
-  sta $2001
-  sta ppumask_v
-  sta shake
-  rts
-screen_on:
+  sta tmp+7                      ; sign flag
+  lda tmp+3
+  bpl @dp
+  jsr neg45
+  lda #1
+  sta tmp+7
+@dp:
+  lda tmp+8
+  bpl @sp
+  lda tmp+7
+  eor #1
+  sta tmp+7
+  lda tmp+8
+  eor #$FF
+  clc
+  adc #1
+  sta tmp+6
+  jmp @mul
+@sp:
+  lda tmp+8
+  sta tmp+6
+@mul:
   lda #0
-  sta vlen
-  sta vbuf
-  lda #%00011110
-  sta ppumask_v
-  lda ppuctrl_v
-  sta $2000
-  rts
-load_nametable:             ; (ptr) -> $2000
-  bit $2002
-  lda #$20
-  sta $2006
-  lda #0
-  sta $2006
-  ldx #4
-  ldy #0
-: lda (ptr),y
-  sta $2007
-  iny
-  bne :-
-  inc ptr+1
+  sta mul
+  sta mul+1
+  sta mul+2
+  ldx #8
+@l:
+  lsr tmp+6
+  bcc @s
+  clc
+  lda mul
+  adc tmp+4
+  sta mul
+  lda mul+1
+  adc tmp+5
+  sta mul+1
+  lda mul+2
+  adc #0
+  sta mul+2
+@s:
+  asl tmp+4
+  rol tmp+5
   dex
-  bne :-
+  bne @l
+  lda mul+1
+  sta tmp+0
+  lda mul+2
+  sta tmp+1
+  lda tmp+7
+  beq @done
+  sec
+  lda #0
+  sbc tmp+0
+  sta tmp+0
+  lda #0
+  sbc tmp+1
+  sta tmp+1
+@done:
   rts
+
+neg45:
+  sec
+  lda #0
+  sbc tmp+4
+  sta tmp+4
+  lda #0
+  sbc tmp+5
+  sta tmp+5
+  rts
+
+; ------------------------------------------------------------ palettes / hud
 load_palettes:
   bit $2002
   lda #$3F
@@ -350,1221 +455,1299 @@ load_palettes:
   lda #$00
   sta $2006
   ldx #0
-: lda bg_pals,x
+: lda pals,x
   sta $2007
   inx
   cpx #32
   bne :-
   rts
-push_pain_pal:
-  lda #<pain_pals
-  sta ptr
-  lda #>pain_pals
-  sta ptr+1
-  jmp push_pal
-push_norm_pal:
-  lda #<bg_pals
-  sta ptr
-  lda #>bg_pals
-  sta ptr+1
-push_pal:                   ; queue a 32-byte palette write at $3F00
-  lda #32
-  sta tmp
-  lda #$3F
-  ldy #$00
-  jmp vpush
 
-flush_now:
-  ldx #0
-@blk:
-  lda vbuf,x
-  beq @done
+draw_hud:
   bit $2002
+  lda #$23
   sta $2006
-  lda vbuf+1,x
+  lda #$C0
   sta $2006
-  ldy vbuf+2,x
-  inx
-  inx
-  inx
-: lda vbuf,x
+  ldx #0
+: lda hud_attr,x
   sta $2007
   inx
-  dey
+  cpx #64
   bne :-
-  beq @blk
-@done:
-  lda #0
-  sta vbuf
-  sta vlen
-  rts
-
-bg_pals:                    ; pal0 HUD, pal1 corridor, pal2 metal, pal3 accent
-  .byte $0F,$30,$10,$30, $0F,$07,$17,$27, $0F,$10,$30,$27, $0F,$16,$27,$30
-spr_pals:                   ; pal0 reticle, pal1 demon, pal2 boss, pal3 flash/empty
-  .byte $0F,$27,$37,$30, $0F,$06,$16,$28, $0F,$04,$14,$24, $0F,$10,$28,$30
-pain_pals:                  ; everything blood-red, used for the damage flash
-  .byte $0F,$16,$26,$36, $0F,$16,$26,$36, $0F,$16,$26,$36, $0F,$16,$26,$36
-  .byte $0F,$16,$26,$36, $0F,$16,$26,$36, $0F,$16,$26,$36, $0F,$16,$26,$36
-
-; ------------------------------------------------------------ title
-goto_title:
-  jsr screen_off
-  lda #G_TITLE
-  sta gstate
-  sta paused
-  lda #0
-  sta btimer
-  sta aim
-  lda #<nt_title
-  sta ptr
-  lda #>nt_title
-  sta ptr+1
-  jsr load_nametable
-  jsr load_palettes
-  lda #1
-  jsr music_start
-  jmp screen_on
-
-step_title:
-  lda padnew
-  and #BTN_START|BTN_A
-  beq :+
-  jsr goto_play
-: rts
-
-draw_title:
-  jsr oam_clear
+  bit $2002
+  lda #$23
+  sta $2006
+  lda #$00
+  sta $2006
   ldx #0
-: stx tmp+3
-  lda tdemon_x,x
-  sta m_ox
-  lda frame
-  lsr
-  lsr
-  lsr
-  and #1
-  asl
-  clc
-  adc #6           ; enemy_meta_tbl[6] (depth2 walk0) + anim
-  tay
-  lda enemy_meta_tbl,y
-  sta ptr
-  lda enemy_meta_tbl+1,y
-  sta ptr+1
-  lda #104
-  sta m_oy
-  jsr draw_meta
-  ldx tmp+3
+: lda hud_line1,x
+  cmp #$FF
+  beq :+
+  sta $2007
   inx
-  cpx #3
-  bcc :-
-  ; reticle in the centre
-  lda #125
-  sta m_ox
-  lda #60
-  sta m_oy
-  jsr draw_crosshair
-  rts
-
-; ------------------------------------------------------------ play setup
-goto_play:
-  jsr screen_off
-  lda #G_PLAY
-  sta gstate
-  lda #0
-  sta paused
-  lda #MAXHP
-  sta hp
-  lda #MAXAMMO
-  sta ammo
-  lda #0
-  sta reload_t
-  sta pain
-  sta painpal
-  sta mapmode
-  sta score
-  sta score+1
-  sta wave
-  sta aim
-  sta firecd
-  sta flash_t
-  sta btimer
-  sta b_act
-  ldx #2
-: sta e_act,x
-  sta e_bite,x
-  dex
-  bpl :-
-  ldx #5
-: sta fx_t,x
-  dex
-  bpl :-
-  jsr new_wave
-  lda #<nt_game
-  sta ptr
-  lda #>nt_game
-  sta ptr+1
-  jsr load_nametable
-  jsr load_palettes
-  lda #0
-  sta vlen
-  sta vbuf
-  jsr queue_hud
-  jsr flush_now
-  lda #2
-  jsr music_start
-  jmp screen_on
-
-goto_over:
-  lda #G_OVER
-  sta gstate
-  jsr music_stop
-  jsr set_over_banner
-  rts
-
-step_over:
-  lda padnew
-  and #BTN_START|BTN_A
-  beq :+
-  jsr goto_title
-: rts
-
-; ------------------------------------------------------------ play step
-step_play:
-  lda padnew
-  and #BTN_START
-  beq :+
-  lda paused
-  eor #1
-  sta paused
-  lda #2
-  jsr sfx
-: lda btimer
-  beq :+
-  dec btimer
-: lda firecd
-  beq :+
-  dec firecd
-: lda flash_t
-  beq :+
-  dec flash_t
-: lda pain
-  beq @poff
-  dec pain
-  lda painpal
-  bne :+
-  lda #1
-  sta painpal
-  jsr push_pain_pal
-  jmp :+
-@poff:
-  lda painpal
-  beq :+
-  lda #0
-  sta painpal
-  jsr push_norm_pal
-: lda reload_t
-  beq :+
-  dec reload_t
-  bne :+
-  lda #MAXAMMO
-  sta ammo
-  lda #2
-  jsr sfx
-:
-  lda paused
-  beq :+
-  rts
-: lda padnew
-  and #BTN_SEL
-  beq :+
-  jsr toggle_map
-: lda padnew
-  and #BTN_LEFT
-  beq :+
-  lda aim
-  beq :+
-  dec aim
-  lda #2
-  jsr sfx
-: lda padnew
-  and #BTN_RIGHT
-  beq :+
-  lda aim
-  cmp #2
-  beq :+
-  inc aim
-  lda #2
-  jsr sfx
-:
-  lda padnew
-  and #BTN_A|BTN_B
-  beq :+
-  lda firecd
-  bne :+
-  lda ammo
-  beq :+
-  jsr fire
-:
-  jsr step_enemies
-  jsr step_spawn
-  jsr step_boss
-  ldx #5
-: lda fx_t,x             ; blood: age, then drip downward under gravity
-  beq @fxn
-  dec fx_t,x
-  lda fx_t,x
-  cmp #11
-  bcs @fxn
-  lda fx_y,x
-  cmp #232
-  bcs @fxn
-  inc fx_y,x
-@fxn:
-  dex
-  bpl :-
-  jsr step_wave
-  lda mapmode
-  bne :+
-  jsr queue_hud
-:
-  lda hp
-  bne :+
-  jmp goto_over
-: rts
-
-toggle_map:
-  jsr screen_off          ; rendering off: safe to stream a full nametable
-  lda mapmode
-  eor #1
-  sta mapmode
-  bne @mmap
-  lda #<nt_game
-  sta ptr
-  lda #>nt_game
-  sta ptr+1
-  jmp @load
-@mmap:
-  lda #<nt_map
-  sta ptr
-  lda #>nt_map
-  sta ptr+1
-@load:
-  jsr load_nametable
-  jsr screen_on
-  lda #2
-  jmp sfx
-
-fire:
-  lda #FIRE_CD
-  sta firecd
-  lda #8
-  sta flash_t
-  lda ammo
-  sec
-  sbc #1
-  sta ammo
-  bne :+
-  lda #RELOAD
-  sta reload_t
-: lda #1
-  jsr sfx
-  ; boss?
-  lda b_act
-  beq @enemy
-  lda aim
-  cmp #1
-  bne @enemy
-  dec b_hp
-  bne @ret
-  lda #0
-  sta b_act
-  lda #$E8                ; +1000 ($03E8)
-  jsr add_score_lo
-  lda #$03
-  jsr add_score
-  lda #2
-  jsr sfx
-  lda #128
-  ldy #120
-  jsr gore_burst
-  jmp @ret
-@enemy:
-  ldx aim
-  lda e_act,x
-  beq @ret
-  ; screen centre of the target: lane_x[depth*3+lane], depth_y[depth]
-  lda e_depth,x
-  sta tmp+3               ; depth
-  asl
-  clc
-  adc tmp+3               ; depth*3
-  clc
-  adc aim                 ; + lane
-  tay
-  lda lane_x,y
-  sta tmp+0
-  lda e_depth,x
-  tay
-  lda depth_y,y
-  sta tmp+1
-  dec e_hp,x
-  bne @hurt
-  lda #0
-  sta e_act,x
-  lda e_depth,x
-  tay
-  lda depth_score,y
-  jsr add_score_lo
-  lda #2
-  jsr sfx
-  lda tmp+0
-  ldy tmp+1
-  jsr gore_burst
-  jmp @ret
-@hurt:
-  lda #6
-  sta e_hurt,x
-  lda tmp+0
-  ldy tmp+1
-  jsr add_blood
-@ret:
-  rts
-
-depth_score: .byte 50, 100, 150
-tdemon_x:    .byte 72, 112, 152
-
-; ------------------------------------------------------------ enemies
-step_enemies:
+  bne :-
+: bit $2002
+  lda #$23
+  sta $2006
+  lda #$20
+  sta $2006
   ldx #0
-@e:
-  lda e_act,x
-  beq @n
-  lda e_bite,x            ; mid-lunge: count down the telegraph, then bite
-  beq @nod
-  dec e_bite,x
-  bne @n
-  lda hp
-  sec
-  sbc #12
-  bcs :+
-  lda #0
-: sta hp
-  lda #6
-  sta shake
-  lda #12
-  sta pain
-  lda #0
-  sta e_act,x
-  lda #3
-  jsr sfx
-  jmp @n
-@nod:
-  lda e_hurt,x
+: lda hud_line2,x
+  cmp #$FF
   beq :+
-  dec e_hurt,x
-  jmp @n
-: dec e_timer,x
-  bne @n
-  inc e_depth,x
-  lda e_depth,x
-  cmp #3
-  bcs @reach
-  lda espeed
-  sta e_timer,x
-  jmp @n
-@reach:                     ; reached the near band: lunge instead of instant bite
-  dec e_depth,x
-  lda #BITE_TELE
-  sta e_bite,x
-@n:
+  sta $2007
   inx
-  cpx #3
-  bcc @e
-  rts
+  bne :-
+: rts
 
-step_spawn:
-  lda spawn_left
-  beq @done
-  lda spawn_timer
-  beq @go
-  dec spawn_timer
-  rts
-@go:
-  jsr free_lane
-  bcs @done
-  lda #1
-  sta e_act,x
-  lda #0
-  sta e_depth,x
-  lda #SPAWN_GRACE
-  sta e_hurt,x
-  lda #0
-  sta e_bite,x
-  lda #1
-  sta e_hp,x
-  lda espeed
-  sta e_timer,x
-  dec spawn_left
-  lda #3
-  jsr sfx
-  lda #SPAWN_GAP
-  sta spawn_timer
-@done:
-  rts
-
-free_lane:                  ; C set if none free, else X=lane
-  jsr rand
-  and #3
-: cmp #3
-  bcc :+
-  lda #0
-: tay
-  ldx #3
-@loop:
-  lda e_act,y
-  beq @found
-  iny
-  cpy #3
-  bcc :+
-  ldy #0
-: dex
-  bne @loop
+; ------------------------------------------------------------ render
+render:
+  ldx #0
+@col:
+  stx colc
+  lda dir
   sec
-  rts
-@found:
-  tya
+  sbc colc
+  clc
+  adc #16
   tax
-  clc
-  rts
-
-step_boss:
-  lda b_act
-  beq @d
-  lda frame
-  and #7
-  bne @d
-  inc b_y
-  lda b_y
-  cmp #150
-  bcc @d
-  lda hp
-  sec
-  sbc #20
-  bcs :+
-  lda #0
-: sta hp
-  lda #8
-  sta shake
-  lda #12
-  sta pain
-  lda #3
-  jsr sfx
-  lda #0
-  sta b_act
-@d:
-  rts
-
-step_wave:
-  lda spawn_left
-  bne @d
-  lda b_act
-  bne @d
-  ldx #0
-: lda e_act,x
-  bne @d
-  inx
-  cpx #3
-  bcc :-
-  lda btimer
-  bne @d
-  jsr new_wave
-@d:
-  rts
-
-new_wave:
-  inc wave
-  lda wave
-  and #3
-  bne @normal
+  lda cos_lo,x
+  sta rdx
+  lda cos_hi,x
+  sta rdx+1
+  lda sin_lo,x
+  sta rdy
+  lda sin_hi,x
+  sta rdy+1
+  lda posx+1
+  sta mapx
+  lda posy+1
+  sta mapy
+  ; ---- X
+  lda rdx+1
+  bmi @xn
   lda #1
-  sta b_act
-  lda #8
-  sta b_hp
-  lda #84
-  sta b_y
-  lda #0
-  sta spawn_left
-  jmp @banner
-@normal:
-  lda #0
-  sta b_act
-  lda wave
-  clc
-  adc #4
-  cmp #11
-  bcc :+
-  lda #10
-: sta spawn_left
-  lda #20
-  sta spawn_timer
-  lda wave
-  asl
-  asl
-  sta tmp
-  lda #55
+  sta stepx
   sec
-  sbc tmp
-  cmp #22
-  bcs :+
-  lda #22
-: sta espeed
-@banner:
-  lda #100
-  sta btimer
-  jsr set_banner
-  lda #4
-  jsr sfx
-  rts
-
-; ------------------------------------------------------------ blood / score
-add_blood:                  ; A=x centre, Y=y centre -> one droplet (fresh splat)
+  lda #0
+  sbc posx
+  sta diff
+  jmp @xd
+@xn:
+  lda #$FF
+  sta stepx
+  lda posx
+  sta diff
+@xd:
+  lda rdx
+  sta tmp+4
+  lda rdx+1
+  sta tmp+5
+  jsr abs45
+  lda #$FF
   sta tmp+0
-  sty tmp+1
-  ldx #5
-: lda fx_t,x
-  beq :+
-  dex
-  bpl :-
-  rts
-: lda tmp+0
-  sta fx_x,x
+  sta tmp+1
+  jsr div16
+  lda tmp+0
+  sta ddx
   lda tmp+1
-  sta fx_y,x
-  lda #20
-  sta fx_t,x
+  sta ddx+1
+  lda diff
+  sta tmp+6
+  lda ddx
+  sta tmp+0
+  lda ddx+1
+  sta tmp+1
+  jsr sdist
+  lda mul
+  sta sdx
+  lda mul+1
+  sta sdx+1
+  ; ---- Y
+  lda rdy+1
+  bmi @yn
+  lda #1
+  sta stepy
+  sec
+  lda #0
+  sbc posy
+  sta diff
+  jmp @yd
+@yn:
+  lda #$FF
+  sta stepy
+  lda posy
+  sta diff
+@yd:
+  lda rdy
+  sta tmp+4
+  lda rdy+1
+  sta tmp+5
+  jsr abs45
+  lda #$FF
+  sta tmp+0
+  sta tmp+1
+  jsr div16
+  lda tmp+0
+  sta ddy
+  lda tmp+1
+  sta ddy+1
+  lda diff
+  sta tmp+6
+  lda ddy
+  sta tmp+0
+  lda ddy+1
+  sta tmp+1
+  jsr sdist
+  lda mul
+  sta sdy
+  lda mul+1
+  sta sdy+1
+  ; ---- DDA
+@dda:
+  lda sdx+1
+  cmp sdy+1
+  bcc @tx
+  bne @ty
+  lda sdx
+  cmp sdy
+  bcc @tx
+@ty:
+  clc
+  lda sdy
+  adc ddy
+  sta sdy
+  lda sdy+1
+  adc ddy+1
+  sta sdy+1
+  lda mapy
+  clc
+  adc stepy
+  sta mapy
+  lda #1
+  sta side
+  jmp @test
+@tx:
+  clc
+  lda sdx
+  adc ddx
+  sta sdx
+  lda sdx+1
+  adc ddx+1
+  sta sdx+1
+  lda mapx
+  clc
+  adc stepx
+  sta mapx
+  lda #0
+  sta side
+@test:
+  jsr wall_at
+  beq @dda
+  lda side
+  bne @py
+  sec
+  lda sdx
+  sbc ddx
+  sta wdist
+  lda sdx+1
+  sbc ddx+1
+  sta wdist+1
+  jmp @have
+@py:
+  sec
+  lda sdy
+  sbc ddy
+  sta wdist
+  lda sdy+1
+  sbc ddy+1
+  sta wdist+1
+@have:
+  lda wdist
+  sta tmp+0
+  lda wdist+1
+  sta tmp+1
+  lsr tmp+1
+  ror tmp+0
+  lsr tmp+1
+  ror tmp+0
+  lsr tmp+1
+  ror tmp+0
+  lsr tmp+1
+  ror tmp+0
+  lsr tmp+1
+  ror tmp+0
+  lda tmp+1
+  beq @zok
+  lda #255
+  bne @zst
+@zok:
+  lda tmp+0
+@zst:
+  ldx colc
+  sta zbuf,x
+  jsr draw_column
+  ldx colc
+  inx
+  cpx #32
+  bcs @end
+  jmp @col
+@end:
   rts
 
-gore_burst:                 ; A=x centre, Y=y centre -> a spray of droplets
+; abs of (tmp+4,tmp+5)
+abs45:
+  lda tmp+5
+  bpl :+
+  sec
+  lda #0
+  sbc tmp+4
+  sta tmp+4
+  lda #0
+  sbc tmp+5
+  sta tmp+5
+: rts
+
+; div16: num(tmp+0/1) / den(tmp+4/5) -> quot(tmp+0/1), rem(tmp+2/3)
+div16:
+  lda #0
   sta tmp+2
-  sty tmp+3
-  lda #0
-  sta loopd               ; add_blood clobbers X/Y, so count in RAM
-@gl:
-  ldy loopd
+  sta tmp+3
+  ldx #16
+@l:
+  asl tmp+0
+  rol tmp+1
+  rol tmp+2
+  rol tmp+3
   lda tmp+2
-  clc
-  adc goff_x,y
-  sta tmp+0
+  sec
+  sbc tmp+4
+  tay
   lda tmp+3
-  clc
-  adc goff_y,y
-  tay
-  lda tmp+0
-  jsr add_blood
-  inc loopd
-  lda loopd
-  cmp #6
-  bcc @gl
-  rts
-
-goff_x: .byte $F8,$FC,$00,$04,$08,$02      ; -8,-4,0,+4,+8,+2
-goff_y: .byte $00,$02,$FC,$02,$00,$04      ; 0,+2,-4,+2,0,+4
-
-add_score_lo:               ; A = points (0..255), adds to binary score
-  clc
-  adc score
-  sta score
-  bcc :+
-  inc score+1
-: rts
-add_score:                  ; A = hi byte
-  clc
-  adc score+1
-  sta score+1
-  rts
-
-; ------------------------------------------------------------ banner / HUD text
-set_banner:
-  ldy #15
-  lda #0
-: sta bbuf,y
-  dey
-  bpl :-
-  lda b_act
-  beq @w
-  ldx #0
-: lda boss_txt,x
-  cmp #$FF
-  beq @done
-  sta bbuf+3,x
-  inx
-  bne :-
-@w:
-  ldx #0
-: lda wave_txt,x
-  cmp #$FF
-  beq @dig
-  sta bbuf+4,x
-  inx
-  bne :-
-@dig:
-  lda wave
-  jsr dec2v
-  clc
-  adc #FONT0
-  sta bbuf+10
-  txa
-  clc
-  adc #FONT0
-  sta bbuf+9
-@done:
-  rts
-
-set_over_banner:
-  ldy #15
-  lda #0
-: sta bbuf,y
-  dey
-  bpl :-
-  ldx #0
-: lda over_txt,x
-  cmp #$FF
-  beq :+
-  sta bbuf+3,x
-  inx
-  bne :-
-: rts
-
-dec2v:                      ; A = 0..99 -> X=tens A=ones
-  ldx #0
-: cmp #10
-  bcc :+
-  sbc #10
-  inx
-  bne :-
-: rts
-
-queue_hud:
-  ldy #31
-  lda #0
-: sta msgbuf,y
-  dey
-  bpl :-
-  ldx #0
-: lda hp_txt,x
-  cmp #$FF
-  beq :+
-  sta msgbuf+1,x
-  inx
-  bne :-
-:
-  ldx #0
-: lda score_txt,x
-  cmp #$FF
-  beq :+
-  sta msgbuf+14,x
-  inx
-  bne :-
-:
-  ldx #0
-: lda wave_txt,x
-  cmp #$FF
-  beq :+
-  sta msgbuf+25,x
-  inx
-  bne :-
-:
-  ; health bar (10 tiles at 3..12)
-  ldx #0
-  lda hp
-@bar:
-  cmp #8
-  bcc @part
-  sbc #8
-  pha
-  lda bar_tiles+8
-  sta msgbuf+3,x
-  pla
-  jmp @next
-@part:
-  tay
-  lda bar_tiles,y
-  sta msgbuf+3,x
-  lda #0
-@next:
-  inx
-  cpx #10
-  bcc @bar
-  ; score digits (4) into 20..23
-  jsr dec4
-  ; wave digits (2) into 29..30
-  lda wave
-  jsr dec2v
-  clc
-  adc #FONT0
-  sta msgbuf+30
-  txa
-  clc
-  adc #FONT0
-  sta msgbuf+29
-  ; queue row 0
-  lda #<msgbuf
-  sta ptr
-  lda #>msgbuf
-  sta ptr+1
-  lda #32
-  sta tmp
-  lda #$20
-  ldy #$20                 ; row 1 (jsnes does not draw nametable row 0)
-  jsr vpush
-  rts
-
-; 16-bit value score (lo/hi) -> 4 decimal tiles at msgbuf+20..23
-dec4:
-  lda score
-  sta tmp+0
-  lda score+1
-  sta tmp+1
-  lda #<1000
-  sta dv_lo
-  lda #>1000
-  sta dv_hi
-  jsr div16
-  clc
-  tya
-  adc #FONT0
-  sta msgbuf+20
-  lda #<100
-  sta dv_lo
-  lda #>100
-  sta dv_hi
-  jsr div16
-  clc
-  tya
-  adc #FONT0
-  sta msgbuf+21
-  lda #<10
-  sta dv_lo
-  lda #>10
-  sta dv_hi
-  jsr div16
-  clc
-  tya
-  adc #FONT0
-  sta msgbuf+22
-  lda tmp+0
-  clc
-  adc #FONT0
-  sta msgbuf+23
-  rts
-
-div16:                      ; subtract dv from (tmp+0/tmp+1), Y = quotient (0..9)
-  ldy #0
-@loop:
-  lda tmp+1
-  cmp dv_hi
-  bcc @done
-  bne @sub
-  lda tmp+0
-  cmp dv_lo
-  bcc @done
-@sub:
-  lda tmp+0
-  sec
-  sbc dv_lo
-  sta tmp+0
-  lda tmp+1
-  sbc dv_hi
-  sta tmp+1
-  iny
-  jmp @loop
-@done:
-  rts
-
-hp_txt:    .byte "HP",$FF
-score_txt: .byte "SCORE",$FF
-wave_txt:  .byte "WAVE",$FF
-boss_txt:  .byte "BOSS WAVE",$FF
-over_txt:  .byte "GAME OVER",$FF
-
-; ------------------------------------------------------------ draw play
-draw_play:
-  lda mapmode
-  beq :+
-  jmp draw_map
-: jsr oam_clear
-  ; reticle (front)
-  ldx aim
-  lda aim_x,x
-  sec
-  sbc #3
-  sta m_ox
-  lda #148
-  sta m_oy
-  jsr draw_crosshair
-  ; muzzle flash
-  lda flash_t
-  beq :+
-  lda #122
-  sta m_ox
-  lda #180
-  sta m_oy
-  jsr draw_flash
-:
-  ; ammo pips
-  ldx #0
-@ap:
-  stx loopd
-  lda loopd
-  cmp ammo
-  bcs @dim
-  lda #0
-  jmp @pal
-@dim:
-  lda #3
-@pal:
-  pha
-  ldy loopd
-  lda pip_x,y
-  sta m_ox
-  lda #214
-  sta m_oy
-  pla
-  jsr draw_pip
-  ldx loopd
-  inx
-  cpx #6
-  bcc @ap
-  lda #0
-  sta m_pal               ; pips left m_pal set; reset for boss/enemies
-  ; boss
-  lda b_act
-  beq :+
-  lda #112
-  sta m_ox
-  lda b_y
-  sta m_oy
-  lda frame
-  lsr
-  lsr
-  and #1
-  asl
-  tax
-  lda boss_meta_tbl,x
-  sta ptr
-  lda boss_meta_tbl+1,x
-  sta ptr+1
-  jsr draw_meta
-:
-  ; enemies: nearest band first so closer demons win sprite priority
-  lda #2
-  sta loopd
-@ed:
-  lda #0
-  sta loopl
-@el:
-  ldx loopl
-  lda e_act,x
-  beq @en
-  lda e_depth,x
-  cmp loopd
-  bne @en
-  ; top-left x = centre - width/2
-  lda loopd
-  asl
-  clc
-  adc loopd
-  clc
-  adc loopl
-  tax
-  lda lane_x,x
-  sta tmp+1
-  ldy loopd
-  lda depth_w,y
-  lsr
-  sta tmp+0
-  lda tmp+1
-  sec
-  sbc tmp+0
-  sta m_ox
-  ldy loopd
-  lda depth_y,y
-  sta m_oy
-  ; frame id
-  ldx loopl
-  lda e_bite,x
-  beq @ch
-  lda frame
-  and #8
-  beq @walk
-  lda #2
-  jmp @fid
-@ch:
-  lda e_hurt,x
-  beq @walk
-  lda #2
-  jmp @fid
-@walk:
-  lda frame
-  lsr
-  lsr
-  lsr
-  and #1
-@fid:
-  sta tmp+1
-  lda loopd
-  asl
-  clc
-  adc loopd
-  clc
-  adc tmp+1
-  asl
-  tax
-  lda enemy_meta_tbl,x
-  sta ptr
-  lda enemy_meta_tbl+1,x
-  sta ptr+1
-  jsr draw_meta
-@en:
-  inc loopl
-  lda loopl
-  cmp #3
-  bcc @el
-  dec loopd
-  bpl @ed
-  ; blood droplets
-  ldx #5
-@p:
-  lda fx_t,x
-  beq @pn
-  stx loopd
-  lda fx_x,x
-  sec
-  sbc #4
-  sta m_ox
-  lda fx_y,x
-  sta m_oy
-  jsr draw_blood
-  ldx loopd
-@pn:
+  sbc tmp+5
+  bcc @s
+  sta tmp+3
+  sty tmp+2
+  inc tmp+0
+@s:
   dex
-  bpl @p
-  jsr draw_banner
+  bne @l
   rts
 
-; ------------------------------------------------------------ automap
-draw_map:
-  jsr oam_clear
-  ; player arrow at the lane you face, bottom of the map
-  ldx aim
-  lda map_lane_x,x
-  sec
-  sbc #4
-  sta m_ox
-  lda #212
-  sta m_oy
-  lda #MAPYOU
-  ldx #0
-  jsr map_spr
-  ; demons (red dots)
-  lda #2
-  sta loopd
-@em:
-  ldx loopd
-  lda e_act,x
-  beq @en
-  lda e_depth,x
-  tay
-  lda map_depth_y,y
-  sta m_oy
-  lda map_lane_x,x
-  sec
-  sbc #4
-  sta m_ox
-  lda #MAPDOT
-  ldx #1
-  jsr map_spr
-@en:
-  dec loopd
-  bpl @em
-  ; boss (purple dot) tracked by b_y
-  lda b_act
-  beq @nb
-  lda b_y
-  clc
-  adc #8
-  sta m_oy
-  lda #124
-  sta m_ox
-  lda #MAPDOT
-  ldx #2
-  jsr map_spr
-@nb:
-  rts
-
-map_spr:                    ; A = tile, X = palette, pos in m_ox/m_oy
-  sta m_tile
-  stx m_pal
+; div24: (tmp+0/1/2) / (tmp+4/5) -> quotient tmp+0/1/2, remainder in mul/mul+1
+div24:
   lda #0
-  sta m_face
-  sta m_dx
-  sta m_dy
-  sta m_attr
-  jmp emit
-
-draw_over:
-  jsr oam_clear
-  jsr draw_banner
+  sta mul
+  sta mul+1
+  ldx #24
+@l:
+  asl tmp+0
+  rol tmp+1
+  rol tmp+2
+  rol mul
+  rol mul+1
+  lda mul
+  sec
+  sbc tmp+4
+  tay
+  lda mul+1
+  sbc tmp+5
+  bcc @s
+  sta mul+1
+  sty mul
+  inc tmp+0
+@s:
+  dex
+  bne @l
   rts
 
-draw_banner:
-  lda btimer
-  bne @go
-  lda gstate
-  cmp #G_OVER
-  bne @no
-@go:
-  lda #<bbuf
+; sdist: tmp+6(8b) * tmp+0/tmp+1(16b) >> 8 -> mul (24-bit product)
+sdist:
+  lda #0
+  sta mul
+  sta mul+1
+  sta mul+2
+  sta tmp+2
+  ldx #8
+@l:
+  lsr tmp+6
+  bcc @s
+  clc
+  lda mul
+  adc tmp+0
+  sta mul
+  lda mul+1
+  adc tmp+1
+  sta mul+1
+  lda mul+2
+  adc tmp+2
+  sta mul+2
+@s:
+  asl tmp+0
+  rol tmp+1
+  rol tmp+2
+  dex
+  bne @l
+  lda mul+1
+  sta mul
+  lda mul+2
+  sta mul+1
+  rts
+
+wall_at:
+  lda mapx
+  cmp #MAP_W
+  bcs @solid
+  lda mapy
+  cmp #MAP_H
+  bcs @solid
+  tay
+  asl
+  tay
+  lda rowbase,y
+  sta tmp+0
+  lda rowbase+1,y
+  sta tmp+1
+  clc
+  lda tmp+0
+  adc mapx
+  sta tmp+0
+  lda tmp+1
+  adc #0
+  sta tmp+1
+  clc
+  lda #<map_walls
+  adc tmp+0
   sta ptr
-  lda #>bbuf
+  lda #>map_walls
+  adc tmp+1
   sta ptr+1
-  lda #16
-  sta tmp
-  lda #$20
-  ldy #$40                 ; row 2
-  jsr vpush
-@no:
+  ldy #0
+  lda (ptr),y
+  rts
+@solid:
+  lda #1
   rts
 
-; ------------------------------------------------------------ sprites
-oam_clear:
-  lda #$F8
+draw_column:
+  lda #<K_WALL
+  sta tmp+0
+  lda #>K_WALL
+  sta tmp+1
+  lda wdist
+  sta tmp+4
+  lda wdist+1
+  sta tmp+5
+  jsr div16
+  lda tmp+0
+  cmp #VIEW_H
+  bcc :+
+  lda #VIEW_H
+: sta tmp+6
+  lsr a
+  sta tmp+7
+  lda #12
+  sec
+  sbc tmp+7
+  bcs :+
+  lda #0
+: sta wtop
+  lda #12
+  clc
+  adc tmp+7
+  cmp #VIEW_H
+  bcc :+
+  lda #VIEW_H
+: sta wbot
+  lda wdist+1
+  lsr a
+  lsr a
+  cmp #4
+  bcc :+
+  lda #3
+: tay
+  lda wall_shade_tbl,y
+  sta tmp+7
+  clc
+  lda #<fb
+  adc colc
+  sta ptr
+  lda #>fb
+  adc #0
+  sta ptr+1
+  lda #0
+  sta tmp+9
+@row:
+  lda tmp+9
+  cmp wtop
+  bcc @ceil
+  lda tmp+9
+  cmp wbot
+  bcs @flo
+  lda tmp+7
+  jmp @put
+@ceil:
+  lda floor_tile+1
+  jmp @put
+@flo:
+  lda floor_tile
+@put:
+  ldy #0
+  sta (ptr),y
+  clc
+  lda ptr
+  adc #32
+  sta ptr
+  lda ptr+1
+  adc #0
+  sta ptr+1
+  inc tmp+9
+  lda tmp+9
+  cmp #VIEW_H
+  bcc @row
+  rts
+
+; ------------------------------------------------------------ blit framebuffer -> nametable
+blit:
+: bit $2002
+  bpl :-
+  lda #0
+  sta $2001
+  bit $2002
+  lda #$20
+  sta $2006
+  lda #$00
+  sta $2006
   ldx #0
-: sta $0200,x
-  inx
-  inx
-  inx
+: lda fb,x
+  sta $2007
   inx
   bne :-
-  stx oam_i
+: lda fb+256,x
+  sta $2007
+  inx
+  bne :-
+: lda fb+512,x
+  sta $2007
+  inx
+  bne :-
+  jsr hud_stats
+  lda ppuctrl_v
+  sta $2000
+  lda #0
+  sta $2005
+  sta $2005
+  lda ppumask_v
+  sta $2001
   rts
 
-emit:
-  ldx oam_i
-  cpx #252
-  bcs @skip
-  lda m_attr
-  ora m_pal
-  ldy m_face
-  beq :+
-  eor #$40
-  pha
-  lda m_dx
-  eor #$FF
-  sec
-  sbc #7
-  sta m_dx
-  pla
-: sta $0202,x
-  lda m_dx
-  bmi @neg
+pals:
+  .byte $0F,$07,$17,$27, $0F,$1A,$2A,$3A, $0F,$00,$10,$30, $0F,$16,$27,$30
+  .byte $0F,$07,$17,$37, $0F,$0A,$1A,$2A, $0F,$06,$16,$26, $0F,$00,$10,$30
+hud_attr:
+  .byte 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0
+  .byte 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0
+  .byte 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0
+  .byte 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0
+  .byte 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0
+  .byte 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0
+  .byte $FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF
+  .byte $FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF
+hud_line1: .byte " HEALTH 100    ARMOR 0", $FF
+hud_line2: .byte " AMMO 50       E1M1 HANGAR", $FF
+
+; ============================================================ monsters
+; mul16: (tmp+2/3) * (tmp+4/5) -> mul..mul+3 (32-bit)
+mul16:
+  lda #0
+  sta mul
+  sta mul+1
+  sta mul+2
+  sta mul+3
+  sta tmp+6
+  ldx #16
+@l:
+  lsr tmp+5
+  ror tmp+4
+  bcc @s
   clc
-  adc m_ox
-  bcs @skip
-  bcc @x
+  lda mul
+  adc tmp+2
+  sta mul
+  lda mul+1
+  adc tmp+3
+  sta mul+1
+  lda mul+2
+  adc tmp+6
+  sta mul+2
+  lda mul+3
+  adc #0
+  sta mul+3
+@s:
+  asl tmp+2
+  rol tmp+3
+  rol tmp+6
+  dex
+  bne @l
+  rts
+
+; smul16: signed (tmp+2/3) * signed (tmp+4/5) -> mul..mul+3 (32-bit)
+smul16:
+  lda #0
+  sta mang
+  lda tmp+3
+  bpl :+
+  inc mang
+  jsr neg23
+:
+  lda tmp+5
+  bpl :+
+  inc mang
+  jsr neg45
+:
+  jsr mul16
+  lda mang
+  and #1
+  beq :+
+  sec
+  lda #0
+  sbc mul
+  sta mul
+  lda #0
+  sbc mul+1
+  sta mul+1
+  lda #0
+  sbc mul+2
+  sta mul+2
+  lda #0
+  sbc mul+3
+  sta mul+3
+:
+  rts
+neg23:
+  sec
+  lda #0
+  sbc tmp+2
+  sta tmp+2
+  lda #0
+  sbc tmp+3
+  sta tmp+3
+  rts
+
+absb:
+  cmp #$80
+  bcc :+
+  eor #$FF
+  clc
+  adc #1
+: rts
+
+init_monsters:
+  lda map_data+2
+  sta mnum
+  lda #<(map_data+3250)
+  sta ptr
+  lda #>(map_data+3250)
+  sta ptr+1
+  ldx #0
+@l:
+  cpx mnum
+  bcs @done
+  ldy #0
+  lda (ptr),y
+  sta mtype,x
+  ldy #1
+  lda (ptr),y
+  sta mcx
+  iny
+  lda (ptr),y
+  sta mcy
+  asl mcx
+  rol mcy
+  asl mcx
+  rol mcy
+  lda mcx
+  sta mx,x
+  lda mcy
+  sta mx+29,x
+  iny
+  lda (ptr),y
+  sta mcx
+  iny
+  lda (ptr),y
+  sta mcy
+  asl mcx
+  rol mcy
+  asl mcx
+  rol mcy
+  lda mcx
+  sta my,x
+  lda mcy
+  sta my+29,x
+  lda mtype,x
+  cmp #MT_SGT
+  beq @sgt
+  cmp #MT_IMP
+  beq @imp
+  lda #20
+  bne @seth
+@sgt:
+  lda #30
+  bne @seth
+@imp:
+  lda #60
+@seth:
+  sta mhp,x
+  lda #1
+  sta mstate,x
+  lda #0
+  sta mtimer,x
+  clc
+  lda ptr
+  adc #6
+  sta ptr
+  lda ptr+1
+  adc #0
+  sta ptr+1
+  inx
+  jmp @l
+@done:
+  rts
+
+; calc_mon: transform monster mi to view space.
+;   sets mfwd (forward 8.8), mcell (depth cells), mcol (screen column)
+;   returns carry set if on screen, clear otherwise.
+calc_mon:
+  ldx mi
+  lda mx,x
+  sec
+  sbc posx
+  sta mcx
+  lda mx+29,x
+  sbc posx+1
+  sta mcx+1
+  lda my,x
+  sec
+  sbc posy
+  sta mcy
+  lda my+29,x
+  sbc posy+1
+  sta mcy+1
+  lda mcx+1
+  jsr absb
+  cmp #20
+  bcc :+
+  jmp cm_bad
+:
+  lda mcy+1
+  jsr absb
+  cmp #20
+  bcc :+
+  jmp cm_bad
+:
+  ldx dir
+  lda cos_lo,x
+  sta tmp+4
+  lda cos_hi,x
+  sta tmp+5
+  lda mcx
+  sta tmp+2
+  lda mcx+1
+  sta tmp+3
+  jsr smul16
+  lda mul+1
+  sta mfwd
+  lda mul+2
+  sta mfwd+1
+  ldx dir
+  lda sin_lo,x
+  sta tmp+4
+  lda sin_hi,x
+  sta tmp+5
+  lda mcy
+  sta tmp+2
+  lda mcy+1
+  sta tmp+3
+  jsr smul16
+  clc
+  lda mfwd
+  adc mul+1
+  sta mfwd
+  lda mfwd+1
+  adc mul+2
+  sta mfwd+1
+  lda mfwd+1
+  bpl :+
+  jmp cm_bad
+:
+  cmp #20
+  bcc :+
+  jmp cm_bad
+:
+  sta mcell
+  ; side = dy*cos - dx*sin  (offset to the viewer's right)
+  ldx dir
+  lda sin_lo,x
+  sta tmp+4
+  lda sin_hi,x
+  sta tmp+5
+  lda mcx
+  sta tmp+2
+  lda mcx+1
+  sta tmp+3
+  jsr smul16
+  lda mul+1
+  sta mrt
+  lda mul+2
+  sta mrt+1
+  ldx dir
+  lda cos_lo,x
+  sta tmp+4
+  lda cos_hi,x
+  sta tmp+5
+  lda mcy
+  sta tmp+2
+  lda mcy+1
+  sta tmp+3
+  jsr smul16
+  sec
+  lda mul+1
+  sbc mrt
+  sta mrt
+  lda mul+2
+  sbc mrt+1
+  sta mrt+1
+  ; sign flag + magnitude
+  lda #0
+  sta mcol
+  lda mrt+1
+  bpl :+
+  lda #1
+  sta mcol
+  sec
+  lda #0
+  sbc mrt
+  sta mrt
+  lda #0
+  sbc mrt+1
+  sta mrt+1
+:
+  lda mrt
+  sta tmp+2
+  lda mrt+1
+  sta tmp+3
+  lda #40                       ; 256/(2*pi) ~ 40.7: angle-units per unit slope
+  sta tmp+4
+  lda #0
+  sta tmp+5
+  jsr mul16                     ; numerator = |L| * 40  (24-bit)
+  lda mul
+  sta tmp+0
+  lda mul+1
+  sta tmp+1
+  lda mul+2
+  sta tmp+2
+  lda mfwd
+  sta tmp+4
+  lda mfwd+1
+  sta tmp+5
+  jsr div24
+  lda tmp+1
+  bne cm_bad
+  lda tmp+0
+  cmp #16
+  bcs cm_bad
+  ldx mcol
+  bne @neg
+  sta tmp+2
+  lda #16
+  sec
+  sbc tmp+2
+  sta mcol
+  sec
+  rts
 @neg:
   clc
-  adc m_ox
-  bcc @skip
-@x:
-  sta $0203,x
-  lda m_oy
+  adc #16
+  sta mcol
+  sec
+  rts
+cm_bad:
   clc
-  adc m_dy
-  sta $0200,x
-  lda m_tile
-  sta $0201,x
-  txa
-  clc
-  adc #4
-  sta oam_i
-@skip:
   rts
 
-draw_meta:                  ; (ptr) -> y,tile,attr,x ... $80
-  ldy #0
-: lda (ptr),y
-  cmp #$80
-  beq :+
-  sta m_dy
-  iny
-  lda (ptr),y
-  sta m_tile
-  iny
-  lda (ptr),y
-  sta m_attr
-  iny
-  lda (ptr),y
-  sta m_dx
-  iny
-  sty tmp+2
-  jsr emit
-  ldy tmp+2
-  bne :-
-: rts
+draw_monsters:
+  ldx #0
+  lda #$F8
+dm_clr:
+  sta $0200,x
+  inx
+  bne dm_clr
+  lda #0
+  sta mprox
+  ldx #0
+  stx mi
+dm_loop:
+  ldx mi
+  cpx mnum
+  bcs dm_gun
+  lda mprox
+  cmp #60
+  bcs dm_gun
+  jsr draw_one_mon
+  inc mi
+  jmp dm_loop
+dm_gun:
+  ldx mprox
+  lda #VIEW_H*8-7
+  sta $0200,x
+  inx
+  lda #GUN
+  sta $0200,x
+  inx
+  lda #3
+  sta $0200,x
+  inx
+  lda #124
+  sta $0200,x
+  rts
 
-draw_crosshair:
-  lda #<crosshair
-  sta ptr
-  lda #>crosshair
-  sta ptr+1
-  lda #0
-  sta m_face
-  sta m_pal
-  jmp draw_meta
-draw_flash:
-  lda #<flash_meta
-  sta ptr
-  lda #>flash_meta
-  sta ptr+1
-  lda #0
-  sta m_face
-  sta m_pal
-  jmp draw_meta
-draw_blood:                 ; X = fx index
-  lda fx_t,x
-  cmp #8
-  bcc @dry
-  lda #BLOOD0
+draw_one_mon:
+  lda mprox
+  cmp #60
+  bcc :+
+  rts
+:
+  ldx mi
+  lda mstate,x
   bne :+
-@dry:
-  lda #BLOOD1
-: sta m_tile
+  rts
+:
+  jsr calc_mon
+  bcs :+
+  rts
+:
+  lda mfwd+1
+  asl a
+  asl a
+  asl a
+  sta tmp+6
+  lda mfwd
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  ora tmp+6
+  ldx mcol
+  cmp zbuf,x
+  bcc :+
+  rts
+:
+  ldx mi
+  lda mtype,x
+  jsr mon_kind                       ; tmp+0 = tiles offset, tmp+1 = palette attr
+  ldy mcell
+  lda mon_base,y
+  sec
+  sbc #1
+  asl a
+  asl a
+  asl a
+  sec
+  sbc #8                             ; top of the 16px sprite
+  sta tmp+2                          ; Ytop
+  lda mcol
+  asl a
+  asl a
+  asl a
+  sec
+  sbc #4
+  sta tmp+3                          ; Xleft
+  ldx mprox
+  lda #0
+  sta tmp+4
+dmon_oam:
+  lda tmp+4
+  and #2
+  beq @yt
+  lda tmp+2
+  clc
+  adc #8
+  jmp @ys
+@yt:
+  lda tmp+2
+@ys:
+  sta $0200,x
+  inx
+  lda tmp+4
+  clc
+  adc tmp+0
+  tay
+  lda mon_tiles,y
+  sta $0200,x
+  inx
+  lda tmp+1
+  sta $0200,x
+  inx
+  lda tmp+4
+  and #1
+  beq @xl
+  lda tmp+3
+  clc
+  adc #8
+  jmp @xs
+@xl:
+  lda tmp+3
+@xs:
+  sta $0200,x
+  inx
+  inc tmp+4
+  lda tmp+4
+  cmp #4
+  bcc dmon_oam
+  stx mprox
+  rts
+
+; in: A = mtype. out: tmp+0 = tiles offset (0/4/8), tmp+1 = palette attr
+mon_kind:
+  cmp #MT_SGT
+  beq @s
+  cmp #MT_IMP
+  beq @i
   lda #1
-  sta m_pal
+  sta tmp+1
   lda #0
-  sta m_face
-  sta m_dx
-  sta m_dy
-  sta m_attr
-  jmp emit
+  sta tmp+0
+  rts
+@s:
+  lda #2
+  sta tmp+1
+  lda #4
+  sta tmp+0
+  rts
+@i:
+  lda #3
+  sta tmp+1
+  lda #8
+  sta tmp+0
+  rts
 
-draw_pip:                   ; A = palette (0 full / 3 empty); pos in m_ox/m_oy
-  sta m_pal
+; A = damage -> subtract from health
+hurt_player:
+  sta mcell2
+  lda health
+  sec
+  sbc mcell2
+  bcs :+
   lda #0
-  sta m_face
-  sta m_dx
-  sta m_dy
-  sta m_attr
-  lda #PIP
-  sta m_tile
-  jmp emit
+: sta health
+  rts
 
-pip_x: .byte 98,108,118,128,138,148
+; fire the pistol (button A) at the nearest monster near screen centre
+player_fire:
+  lda wcool
+  beq :+
+  dec wcool
+  rts
+:
+  lda pad
+  and #BTN_A
+  beq pf_done
+  lda ammo
+  beq pf_done
+  dec ammo
+  lda #7
+  sta wcool
+  lda #255
+  sta mbest
+  ldx #0
+  stx mi
+pf_loop:
+  ldx mi
+  cpx mnum
+  bcs pf_shoot
+  lda mstate,x
+  beq pf_next
+  jsr calc_mon
+  bcc pf_next
+  lda mcol
+  sec
+  sbc #16
+  bpl :+
+  eor #$FF
+  clc
+  adc #1
+:
+  cmp #2
+  bcs pf_next
+  lda mfwd+1
+  asl a
+  asl a
+  asl a
+  sta tmp+6
+  lda mfwd
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  ora tmp+6
+  ldx mcol
+  cmp zbuf,x
+  bcs pf_next
+  lda mcell
+  cmp mbest
+  bcs pf_next
+  lda mcell
+  sta mbest
+  lda mi
+  sta mtarget
+pf_next:
+  inc mi
+  jmp pf_loop
+pf_shoot:
+  lda mbest
+  cmp #255
+  beq pf_done
+  ldx mtarget
+  lda mhp,x
+  sec
+  sbc #10
+  bcs :+
+  lda #0
+: sta mhp,x
+  bne pf_done
+  lda #0
+  sta mstate,x
+pf_done:
+  rts
 
-.include "sound.s"
+; monster AI: idle -> activate on proximity -> chase -> attack
+mon_update:
+  ldx #0
+  stx mi
+mu_loop:
+  ldx mi
+  cpx mnum
+  bcc :+
+  jmp mu_done
+:
+  lda mstate,x
+  bne :+
+  jmp mu_next
+:
+  lda mx,x
+  sec
+  sbc posx
+  sta mcx
+  lda mx+29,x
+  sbc posx+1
+  sta mcx+1
+  lda my,x
+  sec
+  sbc posy
+  sta mcy
+  lda my+29,x
+  sbc posy+1
+  sta mcy+1
+  lda mcx+1
+  jsr absb
+  sta mcell
+  lda mcy+1
+  jsr absb
+  cmp mcell
+  bcc :+
+  sta mcell
+:
+  lda mtimer,x
+  beq :+
+  dec mtimer,x
+:
+  lda mstate,x
+  cmp #2
+  beq mu_active
+  lda mcell
+  cmp #MON_RANGE
+  bcc :+
+  jmp mu_next
+:
+  lda #2
+  sta mstate,x
+mu_active:
+  lda mcell
+  cmp #MON_ATK
+  bcc :+
+  jmp mu_move
+:
+  lda mtimer,x
+  beq :+
+  jmp mu_next
+:
+  ; require line of sight: the midpoint cell must be open
+  clc
+  lda posx
+  adc mx,x
+  sta tmp+0
+  lda posx+1
+  adc mx+29,x
+  sta tmp+1
+  lsr tmp+1
+  ror tmp+0
+  lda tmp+1
+  sta tmp+6
+  clc
+  lda posy
+  adc my,x
+  sta tmp+0
+  lda posy+1
+  adc my+29,x
+  sta tmp+1
+  lsr tmp+1
+  ror tmp+0
+  lda tmp+1
+  sta tmp+7
+  jsr probe
+  beq :+
+  jmp mu_next
+:
+  lda #40
+  sta mtimer,x
+  ldx mi
+  lda mtype,x
+  cmp #MT_SGT
+  beq @d6
+  cmp #MT_IMP
+  beq @d9
+  lda #4
+  bne @hurt
+@d6:
+  lda #6
+  bne @hurt
+@d9:
+  lda #9
+@hurt:
+  jsr hurt_player
+  jmp mu_next
+mu_move:
+  lda mcx+1
+  bmi @mxpos
+  lda mx,x
+  sec
+  sbc #MON_SPEED
+  sta mmx
+  lda mx+29,x
+  sbc #0
+  sta mmx+1
+  jmp @xchk
+@mxpos:
+  lda mx,x
+  clc
+  adc #MON_SPEED
+  sta mmx
+  lda mx+29,x
+  adc #0
+  sta mmx+1
+@xchk:
+  lda mmx+1
+  sta tmp+6
+  lda my+29,x
+  sta tmp+7
+  jsr probe
+  bne @ymove
+  lda mmx
+  sta mx,x
+  lda mmx+1
+  sta mx+29,x
+@ymove:
+  lda mcy+1
+  bmi @mypos
+  lda my,x
+  sec
+  sbc #MON_SPEED
+  sta mmy
+  lda my+29,x
+  sbc #0
+  sta mmy+1
+  jmp @ychk
+@mypos:
+  lda my,x
+  clc
+  adc #MON_SPEED
+  sta mmy
+  lda my+29,x
+  adc #0
+  sta mmy+1
+@ychk:
+  lda mx+29,x
+  sta tmp+6
+  lda mmy+1
+  sta tmp+7
+  jsr probe
+  bne mu_next
+  lda mmy
+  sta my,x
+  lda mmy+1
+  sta my+29,x
+mu_next:
+  inc mi
+  jmp mu_loop
+mu_done:
+  rts
+
+; write health/ammo digits into the HUD (called with rendering off)
+hud_stats:
+  bit $2002
+  lda #$23
+  sta $2006
+  lda #$08
+  sta $2006
+  lda health
+  jsr put3
+  bit $2002
+  lda #$23
+  sta $2006
+  lda #$26
+  sta $2006
+  lda ammo
+  jsr put2
+  rts
+put2:
+  ldx #0
+@t: cmp #10
+  bcc @o
+  sec
+  sbc #10
+  inx
+  jmp @t
+@o:
+  pha
+  txa
+  clc
+  adc #FONT0
+  sta $2007
+  pla
+  clc
+  adc #FONT0
+  sta $2007
+  rts
+put3:
+  ldx #0
+@h: cmp #100
+  bcc @t2
+  sec
+  sbc #100
+  inx
+  jmp @h
+@t2:
+  pha
+  txa
+  clc
+  adc #FONT0
+  sta $2007
+  pla
+  jsr put2
+  rts
 .include "data.inc"
 
 .segment "VECTORS"

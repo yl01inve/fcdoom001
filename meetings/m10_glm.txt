@@ -1,0 +1,36 @@
+All verification complete. The WAD data fidelity checks out (genuine shareware DOOM1.WAD, md5 `f0cefca4…`; E1M1 has exactly 138 things / 29 monsters — 16 sergeants, 9 zombiemen, 4 imps — matching map.bin bit-exactly, start (28.5, 19.5) at 90° → dir 64).
+
+---
+
+# Round-5 review — DOOM E1M1 raycaster
+
+## The round-4 FAIL driver — `calc_mon`/`mul16` sign — is genuinely fixed
+
+I verified the fix three independent ways:
+
+**1. Source analysis.** `smul16` multiplies magnitudes (negating `tmp+2/3` via `neg23` / `tmp+4/5` via `neg45`), then re-applies the XOR of sign bits — correct two's-complement signed 16×16→32. Inputs are bounded (|dx|,|dy| < 5120 by the `absb … cmp #20` gate; |cos|,|sin| ≤ 256), so no −32768 edge exists. Its scratch use of `mang` conflicts with nothing (grep: `mang` is only touched by `smul16`). `div24` is a standard 24-bit/16-bit restoring division; the numerator |side|·40 ≤ 10238·40 ≈ 410K fits 24 bits (the old 16-bit overflow is gone), quotient overflow (`tmp+1≠0`) and `q≥16` both route to `cm_bad`, and the mfwd=0 degenerate case (monster exactly on the player) yields quotient 0xFFFFFF → culled, no crash. All four products in `calc_mon` now use it; the `>>8` truncation semantics are consistent (magnitude-truncating, ±1 LSB vs floor — inside my tolerance).
+
+**2. Emulator probes I wrote myself** (~1,000 fresh boots): 
+- Dead-ahead monster centres **mcol = 16 for all 256 facings** (the round-4 failure was the entire west/south half).
+- 512-case (facing × offset) sweep: engine `mcol` matches my exact integer model of the signed projection — including behind-cull, the 20-cell gate, and the q<16 column clamp (mcol ∈ [1,31], so the `zbuf[32]` OOB stays structurally impossible).
+- Behind-player monsters are never drawn nor hit in any quadrant (12 cases) — the `mfwd` sign check works.
+- Occlusion: facing **west**, a monster 10 cells out behind the col-54/55 wall is neither drawn nor shot; the same monster in the open line **is hit (hp 60→20)** — the exact round-4 failure scenario. Same for south.
+- Hitscan hit-controls now pass in **all four quadrants** (E: suite, W: suite+probe, S: probe, N: my control).
+- Chase closes in west (15296→15776) and south (4544→4592) quadrants, not just east/north.
+- zbuf matches my independent float DDA within ±1 at 7 vantages including west/south/diagonal.
+
+**3. Suite**: `make clean && make` builds warning-free; `node tools/test.js` → **ALL TESTS PASSED, 25 assertions** (count matches the claim this time), deterministic across runs. The three new tests (west-facing hitscan, 4-facing centring, spawn-in-wall grid check) are present and meaningful. 15,000 additional fuzz frames across 4 vantages/facings (movement, turning, firing, respawn path): no crash.
+
+Round-3 fixes remain in place (handedness re-confirmed by DDA match; both-axis chase; edge clamp; shade buckets; OAM cap; disclosed flicker), WAD data is bit-faithful, screenshots are consistent with the renderer.
+
+## Remaining issues — all minor, none breaking an advertised claim
+
+1. **Suite sampling fragility (latent, not active)**: `mcol` is read after multi-frame `e.run()`s; a run boundary can land mid-`calc_mon` and expose the sign-flag value (0/1) instead of the column. Deterministic today and failures would be false-FAILs, not false-PASSes — but reading only when `mi == mnum` would make it robust.
+2. `mcell` in `mon_update` is `|high byte|` of the delta, which overestimates by up to 1 cell for negative deltas — activation/attack range is ~1 cell asymmetric by quadrant. Coarse but consistent and conservative; harmless.
+3. A monster inside attack range freezes while its cooldown runs (no movement until `mtimer` expires) — a pacing quirk vs DOOM's parallel chase-think, within the disclosed behaviour model.
+4. The suite's "2 cells north" comment for `my=4992` is mislabeled (+y is north; 4992 is south of 5568). Comment-only; the assertion is direction-agnostic and valid.
+5. Previously-disclosed items stand: items not pickable, fireball≈hitscan, fixed 16×16 billboards, ~8% fisheye, dead `COL` table (and `AGENTS.md`'s "dead `mang`" note is now half-stale since `smul16` reuses it as scratch — trivial).
+
+The round-4 bug is fixed, covered by new tests, and my independent sweep across all 256 facings and all four combat quadrants found no correctness regression. The claims in the submission are accurate.
+
+VERDICT: PASS

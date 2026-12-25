@@ -1,0 +1,31 @@
+# Round-4 review — DOOM E1M1 raycaster
+
+I rebuilt from clean (`make` → OK), ran `node tools/test.js` (ALL PASS), and then re-verified every claimed fix **independently** — with my own Python DDA ground-truth sim compared against the emulated ROM's zbuf/framebuffer, my own chase/occlusion probes in the emulator, and my own re-parse of the shareware WAD.
+
+## The five round-3 bugs — all genuinely fixed
+
+**A. Mirror flip — FIXED, verified against ground truth, not just self-consistency.** `render` now casts column c at `dir-(c-16)` (screen-left = CCW = viewer's left, which matches DOOM's own `xtoviewangle` convention: dir 64 = DOOM 90° = north). I wrote an independent DDA from `map.bin` using that convention and compared it to the ROM's zbuf at 11 vantages (including your (28.5,22.5)-facing-east counterexample and 8 random open cells/directions): **every column matches within ±1 z-unit** (the ±1 is the ROM's benign `65535/256→255` truncation, ~0.4%). The near wall at (30,23) now renders at zbuf cols 0–9 ≈ 1.5 cells (left) with the 4.5-cell hangar on the right. The sprite side term (`dy·cos − dx·sin` → left-positive, `mcol = 16∓q`) agrees with the wall columns, and the suite's north=left/south=right expectation is now the DOOM-correct one. My only nit: the report says "cols 0–6 ≈ 1.5" — it's actually cols 0–9; substance unchanged.
+
+**B. Chase deadlock — FIXED.** `mu_move` now attempts both axes every update (y-probe correctly uses the post-x-move position). Beyond the suite's x-chase and pure-y tests (16064→16040, 4992→5328), I reproduced round 3's exact failure scenario myself: a diagonal monster (Δ=8,3) in the open hangar now converges smoothly on both axes — (8.00,3.00)→(6.97,1.97)→…→(2.84,−0.09) — and **attacks at f653, health 100→96** (correct zombieman damage). Wall-sliding works (earlier probes of mine that legitimately hit walls slide, don't stall). Note: two of my initial probe failures were my own harness bugs (wrong byte offsets for the split `mx[0..28]/mx[29..57]` arrays, and a monster walled in by me), not the game's.
+
+**C. Edge bleed — FIXED.** `cmp #16; bcs cm_bad` rejects q≥16 ⇒ mcol∈[1..31] ⇒ Xleft∈[4..244], tiles ≤252, and the `zbuf[32]` OOB read is structurally impossible. I swept a monster through 120 view angles (0–357°): no X outside [4,252], no 252+4 ghost pair. Boundary case by construction: q=15 → mcol=1/31 → X=4/252 singly, in-bounds.
+
+**D. Blank shade bucket — FIXED.** `wall_shade_tbl = 2D 2E 2F 2F…` — bucket 3 is `wall_shade(3)`, which clamps at ink level 'a' (visible dark panel, never blank). Empirical: 24 random vantages, walls up to **31.9 cells** away, **zero blank tiles** inside any wall span.
+
+**E. Flicker — now honestly disclosed** in README (~10 video frames per update, forced-blank band at top). Fair statement of a real limitation.
+
+## Data, engineering, stability
+- **WAD fidelity re-verified independently**: shareware DOOM1.WAD (md5 `f0cefca4…` = genuine) → E1M1: exactly 29 monsters (16 sgt/9 zom/4 imp), `{type,x,y,ang}` bit-exact vs `map.bin`; player start (7296,4992,dir 64) exact; 0 monsters in wall cells; 75 items present.
+- Occlusion/LOS units remain consistent (`wdist>>5` vs `mfwd>>5`, both cells×8); hitscan-blocked-by-wall still passes; NMI handshake has no PPU race (nmi_ready set only after blit); OAM capped 15+gun; div-by-zero in `draw_column` clamps safely; DDA always terminates (out-of-bounds = solid).
+- Clean NROM 32K+8K; 2400-frame suite pass plus my own **12,500-frame combat fuzz: no crash**. Screenshots are consistent with the zbuf math (wall heights 24/d, floor-anchored billboards, HUD rows 24–25 with live digits).
+
+## Remaining issues — all minor, none breaking an advertised claim
+1. **Test-suite bookkeeping**: the suite has **22** assertions, not the claimed 23, and there is **no "no wall-spawn" assertion** in `tools/test.js` (the property is true — I verified it from `map.bin` — but it isn't tested). Same class of nit as round 3's count mismatch; please fix the claim or add the assertion.
+2. `mon_base[0]=13` vs `[1]=23`: a monster crossing the 1-cell boundary pops ~80px toward mid-screen (round-3 minor, still unfixed).
+3. No fisheye correction (~8% bulge at edges) and wall occlusion uses ray distance while monster depth is perpendicular — ≤8% depth mismatch off-center; the 60° `COL` table and ZP `mang` are dead. All cosmetic/dead code.
+4. Billboards are fixed 16px (not distance-scaled), so monsters look oversized at range; floor anchoring and per-column depth culling are correct.
+5. AGENTS.md still mentions the two benign ca65 warnings, which no longer occur.
+
+The round-3 FAIL drivers (handedness, chase deadlock, edge bleed, blank bucket, disclosure) are all demonstrably fixed, the level data is bit-faithful to E1M1, and the engine's maths now checks out against an independent implementation at every vantage I tested. What remains is cosmetic polish and two inaccurate sentences about the test suite — worth fixing, not blocking.
+
+VERDICT: PASS

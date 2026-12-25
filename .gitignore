@@ -2,3 +2,4 @@ node_modules/
 build/
 __pycache__/
 *.ppm
+tools/doom1.wad

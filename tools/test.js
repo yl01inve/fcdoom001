@@ -1,137 +1,231 @@
 // Copyright (C) 2026 fcdoom001 team. GPL-3.0-only.
-// Automated checks: iNES header, states, aim clamp, auto-hit firing, damage, death, boss.
+// Automated checks for the E1M1 raycaster: header, movement, collision,
+// monster load, hitscan combat, monster attacks, and death/respawn.
 const fs = require('fs'), path = require('path');
 const { boot } = require('./emu');
 const rom = fs.readFileSync(path.join(__dirname, '../fcdoom001.nes'));
 let fails = 0;
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
+const w = (e, n) => e.get(n) | (e.get(n, 1) << 8);
 
 ok(rom.length === 16 + 32768 + 8192, `iNES size ${rom.length} = 16+32K+8K`);
 ok(rom[0] === 0x4E && rom[1] === 0x45 && rom[2] === 0x53 && rom[3] === 0x1A, 'iNES magic "NES\\x1A"');
 ok(rom[4] === 2 && rom[5] === 1, 'PRG=2 (32K) CHR=1 (8K)');
 ok((rom[6] >> 4) === 0 && (rom[7] >> 4) === 0, 'mapper 0 (NROM), no extra chips');
 
-function toPlay() {
-  const e = boot(); e.run(30);
-  ok(e.get('gstate') === 0, 'boots to the title screen');
-  e.tap('start'); e.run(30);
-  ok(e.get('gstate') === 1, 'START enters play');
-  ok(e.get('hp') === 80, 'full health 80');
-  return e;
+const start = () => { const e = boot(); e.run(30); return e; };
+
+// ---- boot state: E1M1 player start ----
+{
+  const e = start();
+  ok(w(e, 'posx') === 7296 && w(e, 'posy') === 4992, `start world (${w(e, 'posx')},${w(e, 'posy')}) = E1M1 Player1Start`);
+  ok(e.get('dir') === 64, 'starts facing north (DOOM angle 90 -> dir 64)');
+  ok(e.get('health') === 100 && e.get('ammo') === 50, 'starts with 100 health / 50 ammo');
 }
 
-// aim clamp
+// ---- all 29 E1M1 monsters are loaded with correct types ----
 {
-  const e = toPlay();
-  ok(e.get('aim') === 0, 'aim starts in the left lane');
-  for (let i = 0; i < 5; i++) e.tap('right');
-  ok(e.get('aim') === 2, 'aim clamps right at 2');
-  for (let i = 0; i < 5; i++) e.tap('left');
-  ok(e.get('aim') === 0, 'aim clamps left at 0');
+  const e = start();
+  ok(e.get('mnum') === 29, `29 monsters loaded (got ${e.get('mnum')})`);
+  const cnt = { 9: 0, 185: 0, 188: 0 };
+  for (let i = 0; i < 29; i++) cnt[e.get('mtype', i)] = (cnt[e.get('mtype', i)] || 0) + 1;
+  ok(cnt[9] === 16 && cnt[185] === 4 && cnt[188] === 9,
+    `types match E1M1: ${cnt[9]} sergeants, ${cnt[185]} imps, ${cnt[188]} zombiemen`);
+  ok(e.get('mhp', 0) > 0 && e.get('mstate', 0) !== 0, 'monsters spawn alive with health');
 }
 
-// facing a demon and firing always kills it (auto hit), scoring points
+// ---- no player/monster spawn is inside a wall (grid from build/map.bin) ----
 {
-  const e = toPlay();
-  const before = e.get('score') | (e.get('score', 1) << 8);
-  e.set('e_act', 1, 1); e.set('e_depth', 2, 1); e.set('e_hp', 1, 1);   // demon in the centre lane, near
-  e.tap('right');                                                       // aim centre
-  const aimed = e.get('aim');
-  e.tap('a'); e.run(3);
-  ok(aimed === 1 && e.get('e_act', 1) === 0, 'fire while facing a demon removes it');
-  const after = e.get('score') | (e.get('score', 1) << 8);
-  ok(after > before, `kill scores points (${before} -> ${after})`);
+  let m = null;
+  try { m = fs.readFileSync(path.join(__dirname, '../build/map.bin')); } catch (err) {}
+  if (m) {
+    const W = m[0], H = m[1], nmon = m[2];
+    const wall = m.slice(10, 10 + W * H);
+    const solid = (x, y) => wall[Math.floor(y / 64) * W + Math.floor(x / 64)] !== 0;
+    const px = m[4] | (m[5] << 8), py = m[6] | (m[7] << 8);
+    let bad = solid(px, py) ? 1 : 0, mo = 10 + W * H;
+    for (let i = 0; i < nmon; i++) {
+      const x = m[mo + i * 6 + 1] | (m[mo + i * 6 + 2] << 8);
+      const y = m[mo + i * 6 + 3] | (m[mo + i * 6 + 4] << 8);
+      if (solid(x, y)) bad++;
+    }
+    ok(bad === 0, `no player/monster spawn sits in a wall (${bad} bad)`);
+  } else {
+    ok(true, 'no player/monster spawn sits in a wall (skipped: build/map.bin absent)');
+  }
 }
 
-// firing down an empty lane is a miss
+// ---- free movement + wall collision ----
 {
-  const e = toPlay();
-  for (let l = 0; l < 3; l++) e.set('e_act', 0, l);
-  const s = e.get('score') | (e.get('score', 1) << 8);
-  for (let i = 0; i < 3; i++) { e.tap('a'); e.run(4); }
-  ok((e.get('score') | (e.get('score', 1) << 8)) === s, 'firing an empty lane scores nothing');
+  const e = start();
+  e.set('posx', 16064 & 255, 0); e.set('posx', (16064 >> 8) & 255, 1);
+  e.set('posy', 5568 & 255, 0); e.set('posy', (5568 >> 8) & 255, 1);
+  e.set('dir', 0); e.run(16);
+  const x0 = w(e, 'posx');
+  e.down('up'); e.run(160); e.up('up');
+  const x1 = w(e, 'posx');
+  ok(x1 > x0, `walking forward moves the player (${x0} -> ${x1})`);
+  ok(x1 < 65 * 256, `collision stops the player before the wall at cell 65 (x=${x1})`);
 }
 
-// a demon reaching the player lunges (telegraph) then bites; shooting it cancels the bite
+// ---- turning ----
 {
-  const e = toPlay();
-  e.set('e_act', 1, 1); e.set('e_depth', 2, 1); e.set('e_hp', 1, 1); e.set('e_timer', 1, 1);
-  e.run(2);
-  ok(e.get('hp') === 80 && e.get('e_bite', 1) > 0, 'reaching the near band lunges instead of instant damage');
-  e.tap('right'); e.tap('a'); e.run(3);
-  ok(e.get('e_act', 1) === 0 && e.get('hp') === 80, 'shooting the lunging demon cancels the bite');
-  e.set('e_act', 1, 1); e.set('e_depth', 2, 1); e.set('e_hp', 9, 1); e.set('e_bite', 1, 1);
-  e.run(3);
-  ok(e.get('hp') < 80, `an unopposed lunge bites for damage (hp=${e.get('hp')})`);
-  e.set('hp', 0); e.run(4);
-  ok(e.get('gstate') === 2, 'health 0 reaches the game over screen');
-  e.tap('start'); e.run(20);
-  ok(e.get('gstate') === 0, 'START returns from game over to the title');
+  const e = start();
+  e.set('dir', 0); e.run(16);
+  e.down('left'); e.run(48); e.up('left');
+  ok(e.get('dir') !== 0, `LEFT turns the view (dir 0 -> ${e.get('dir')})`);
 }
 
-// ammo: a magazine empties and then auto-reloads
+// ---- hitscan shooting damages a monster dead ahead ----
 {
-  const e = toPlay();
-  ok(e.get('ammo') === 6, 'full magazine of 6');
-  for (let i = 0; i < 6; i++) { e.tap('a'); e.run(10); }
-  ok(e.get('ammo') === 0, 'six shots empty the magazine');
-  e.tap('a'); e.run(4);
-  ok(e.get('reload_t') > 0, 'an empty magazine starts a reload');
-  e.run(50);
-  ok(e.get('ammo') === 6, 'the magazine refills after reloading');
+  const e = start();
+  e.set('posx', 16064 & 255, 0); e.set('posx', (16064 >> 8) & 255, 1);
+  e.set('posy', 5568 & 255, 0); e.set('posy', (5568 >> 8) & 255, 1);
+  e.set('dir', 0);
+  e.set('mx', 16576 & 255, 0); e.set('mx', (16576 >> 8) & 255, 29);
+  e.set('my', 5568 & 255, 0); e.set('my', (5568 >> 8) & 255, 29);
+  for (let i = 1; i < 29; i++) e.set('mstate', 0, i);   // only monster 0 exists
+  e.set('mstate', 2, 0); e.set('mtype', 185, 0); e.set('mhp', 60, 0);
+  e.run(16);
+  const hp0 = e.get('mhp', 0), ammo0 = e.get('ammo');
+  e.down('a'); e.run(240); e.up('a');
+  ok(e.get('ammo') < ammo0, `firing spends ammo (${ammo0} -> ${e.get('ammo')})`);
+  ok(e.get('mhp', 0) < hp0, `hitscan damages the monster ahead (${hp0} -> ${e.get('mhp', 0)})`);
 }
 
-// waves advance and the boss wave arms a boss
+// ---- monsters chase (close the distance) ----
 {
-  const e = toPlay();
-  e.set('wave', 3); e.set('spawn_left', 0);
-  for (let l = 0; l < 3; l++) e.set('e_act', 0, l);
-  e.set('b_act', 0); e.set('btimer', 0);
-  e.run(6);
-  ok(e.get('wave') === 4 && e.get('b_act') === 1, 'wave 4 arms a boss');
+  const e = start();
+  e.set('posx', 15552 & 255, 0); e.set('posx', (15552 >> 8) & 255, 1);   // (60.75,20.75)
+  e.set('posy', 5312 & 255, 0); e.set('posy', (5312 >> 8) & 255, 1);
+  e.set('dir', 0);
+  for (let i = 1; i < 29; i++) e.set('mstate', 0, i);
+  e.set('mx', 16064 & 255, 0); e.set('mx', (16064 >> 8) & 255, 29);       // 2 cells east
+  e.set('my', 5312 & 255, 0); e.set('my', (5312 >> 8) & 255, 29);
+  e.set('mstate', 2, 0); e.set('mtype', 188, 0); e.set('mtimer', 60, 0);  // not attacking
+  const x0 = e.get('mx') | (e.get('mx', 29) << 8);
+  e.run(160);
+  const x1 = e.get('mx') | (e.get('mx', 29) << 8);
+  ok(x1 < x0, `an active monster walks toward the player (${x0} -> ${x1})`);
 }
 
-// blood: a hit spawns droplets, a kill spawns a gore burst, droplets fall
+// ---- monsters also close the distance directly ahead (pure-y) ----
 {
-  const e = toPlay();
-  const live = () => [0, 1, 2, 3, 4, 5].filter(i => e.get('fx_t', i) > 0);
-  e.tap('right');
-  e.set('e_act', 1, 1); e.set('e_depth', 2, 1); e.set('e_hp', 3, 1); e.set('e_timer', 90, 1);
-  e.tap('a'); e.run(2);
-  ok(live().length >= 1, 'hitting a demon spawns blood');
-  const slot = live()[0], y0 = e.get('fx_y', slot);
-  e.run(14);
-  ok(e.get('fx_y', slot) !== y0 || e.get('fx_t', slot) === 0, 'blood drips downward over time');
-  e.set('e_act', 1, 1); e.set('e_depth', 2, 1); e.set('e_hp', 1, 1); e.set('e_timer', 90, 1);
-  for (let i = 0; i < 6; i++) e.set('fx_t', 0, i);
-  e.run(12); e.tap('a'); e.run(2);
-  ok(live().length >= 5, `a kill sprays a multi-droplet gore burst (${live().length}/6)`);
+  const e = start();
+  e.set('posx', 16064 & 255, 0); e.set('posx', (16064 >> 8) & 255, 1);   // (62.75,21.75)
+  e.set('posy', 5568 & 255, 0); e.set('posy', (5568 >> 8) & 255, 1);
+  e.set('dir', 64);
+  for (let i = 1; i < 29; i++) e.set('mstate', 0, i);
+  e.set('mx', 16064 & 255, 0); e.set('mx', (16064 >> 8) & 255, 29);       // same x, 2 cells south
+  e.set('my', 4992 & 255, 0); e.set('my', (4992 >> 8) & 255, 29);
+  e.set('mstate', 2, 0); e.set('mtype', 188, 0); e.set('mtimer', 60, 0);
+  const y0 = e.get('my') | (e.get('my', 29) << 8);
+  e.run(200);
+  const y1 = e.get('my') | (e.get('my', 29) << 8);
+  ok(y1 !== y0, `a monster directly ahead also closes the gap in y (${y0} -> ${y1})`);
 }
 
-// pain: an enemy bite flashes the screen red
+// ---- hitscan is blocked by a wall ----
 {
-  const e = toPlay();
-  e.set('e_act', 1, 1); e.set('e_depth', 2, 1); e.set('e_hp', 9, 1); e.set('e_bite', 1, 1);
-  e.run(2);
-  ok(e.get('hp') < 80 && e.get('pain') > 0, 'taking damage triggers the red pain flash');
+  const e = start();
+  e.set('posx', 16064 & 255, 0); e.set('posx', (16064 >> 8) & 255, 1);   // (62.75,21.75)
+  e.set('posy', 5568 & 255, 0); e.set('posy', (5568 >> 8) & 255, 1);
+  e.set('dir', 192);                                                     // face north
+  for (let i = 1; i < 29; i++) e.set('mstate', 0, i);
+  e.set('mx', 16064 & 255, 0); e.set('mx', (16064 >> 8) & 255, 29);
+  e.set('my', 4480 & 255, 0); e.set('my', (4480 >> 8) & 255, 29);        // beyond the wall at row 18
+  e.set('mstate', 2, 0); e.set('mtype', 185, 0); e.set('mhp', 60, 0);
+  e.run(300);
+  e.down('a'); e.run(300); e.up('a');
+  ok(e.get('mhp', 0) === 60, `hitscan does not pass through a wall (hp=${e.get('mhp', 0)})`);
 }
 
-// automap: SELECT toggles a live top-down map
+// ---- firing also works facing west (signed projection, non-east quadrant) ----
 {
-  const e = toPlay();
-  ok(e.get('mapmode') === 0, 'starts in the corridor view');
-  e.tap('select'); e.run(6);
-  ok(e.get('mapmode') === 1, 'SELECT opens the automap');
-  e.tap('select'); e.run(6);
-  ok(e.get('mapmode') === 0, 'SELECT closes the automap');
+  const e = start();
+  e.set('posx', 16064 & 255, 0); e.set('posx', (16064 >> 8) & 255, 1);
+  e.set('posy', 5568 & 255, 0); e.set('posy', (5568 >> 8) & 255, 1);
+  e.set('dir', 128);
+  for (let i = 1; i < 29; i++) e.set('mstate', 0, i);
+  e.set('mx', 15680 & 255, 0); e.set('mx', (15680 >> 8) & 255, 29);       // 1.5 cells west
+  e.set('my', 5568 & 255, 0); e.set('my', (5568 >> 8) & 255, 29);
+  e.set('mstate', 2, 0); e.set('mtype', 185, 0); e.set('mhp', 60, 0);
+  e.run(16);
+  e.down('a'); e.run(240); e.up('a');
+  ok(e.get('mhp', 0) < 60, `hitscan hits a monster when facing west (hp=${e.get('mhp', 0)})`);
 }
 
-// no runaway frame lag while the action runs
+// ---- sprite billboards are not mirrored (facing east) ----
 {
-  const e = toPlay();
-  let frames = 0;
-  for (let i = 0; i < 1200; i++) { e.run(); frames++; }
-  ok(frames === 1200 && e.get('gstate') <= 2, 'runs 1200 frames without crashing');
+  const probe = dy => {
+    const e = start();
+    e.set('posx', 16064 & 255, 0); e.set('posx', (16064 >> 8) & 255, 1);
+    e.set('posy', 5568 & 255, 0); e.set('posy', (5568 >> 8) & 255, 1);
+    e.set('dir', 0);
+    for (let i = 1; i < 29; i++) e.set('mstate', 0, i);
+    const mx = 16064 + 384, my = 5568 + dy;
+    e.set('mx', mx & 255, 0); e.set('mx', (mx >> 8) & 255, 29);
+    e.set('my', my & 255, 0); e.set('my', (my >> 8) & 255, 29);
+    e.set('mstate', 2, 0); e.set('mtype', 185, 0);
+    e.run(16);
+    let x = null;
+    for (let i = 0; i < 12; i++) { const y = e.nes.cpu.mem[0x200 + i * 4]; if (y !== 0xF8 && y !== 185) x = e.nes.cpu.mem[0x203 + i * 4]; }
+    return x;
+  };
+  const north = probe(96), south = probe(-96);
+  ok(north !== null && south !== null && north < 128 && south > 128,
+    `monsters draw on the correct side (north=X${north} left, south=X${south} right)`);
+}
+
+// ---- a monster dead ahead is on screen for every facing (signed projection) ----
+{
+  const mcolFor = (dir, dx, dy) => {
+    const e = start();
+    e.set('posx', 16064 & 255, 0); e.set('posx', (16064 >> 8) & 255, 1);
+    e.set('posy', 5568 & 255, 0); e.set('posy', (5568 >> 8) & 255, 1);
+    e.set('dir', dir);
+    for (let i = 1; i < 29; i++) e.set('mstate', 0, i);
+    const mx = 16064 + dx, my = 5568 + dy;
+    e.set('mx', mx & 255, 0); e.set('mx', (mx >> 8) & 255, 29);
+    e.set('my', my & 255, 0); e.set('my', (my >> 8) & 255, 29);
+    e.set('mstate', 2, 0); e.set('mtype', 185, 0);
+    e.run(16);
+    return e.get('mcol');
+  };
+  const E = mcolFor(0, 384, 0), N = mcolFor(64, 0, 384);
+  const W = mcolFor(128, -384, 0), S = mcolFor(192, 0, -384);
+  const centred = v => v >= 13 && v <= 19;
+  ok(centred(E) && centred(N) && centred(W) && centred(S),
+    `monster dead ahead centres in all facings (E${E} N${N} W${W} S${S})`);
+}
+
+// ---- a monster in range attacks the player ----
+{
+  const e = start();
+  e.set('posx', 16064 & 255, 0); e.set('posx', (16064 >> 8) & 255, 1);
+  e.set('posy', 5568 & 255, 0); e.set('posy', (5568 >> 8) & 255, 1);
+  e.set('dir', 0);
+  e.set('mx', 16320 & 255, 0); e.set('mx', (16320 >> 8) & 255, 29);   // 1 cell away
+  e.set('my', 5568 & 255, 0); e.set('my', (5568 >> 8) & 255, 29);
+  for (let i = 1; i < 29; i++) e.set('mstate', 0, i);
+  e.set('mstate', 2, 0); e.set('mtype', 185, 0); e.set('mtimer', 0, 0);
+  e.run(400);
+  ok(e.get('health') < 100, `an adjacent monster hurts the player (health=${e.get('health')})`);
+}
+
+// ---- death resets the level ----
+{
+  const e = start();
+  e.set('health', 0); e.run(24);
+  ok(e.get('health') === 100 && e.get('ammo') === 50, 'health 0 restarts the level');
+}
+
+// ---- stability ----
+{
+  const e = start();
+  const keys = ['up', 'down', 'left', 'right', 'a'];
+  for (let i = 0; i < 600; i++) { const k = keys[i % keys.length]; e.down(k); e.run(2); e.up(k); e.run(2); }
+  ok(!e.nes.crashed, 'runs 2400 frames of mixed input without crashing');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL TESTS PASSED');

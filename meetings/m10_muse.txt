@@ -1,0 +1,12 @@
+Warning: Model "muse" not found for provider "llama21000". Using custom model id.
+Re-ran clean `make`, `node tools/test.js` (25/25 PASS), and independent probes:
+
+* **Signed-math fix verified:** `smul16` now magnitudes-then-sign for all four products in `calc_mon` (`dx·cos, dy·sin, dx·sin, dy·cos`). Monster dead-ahead at (28.5,22.5) now `mcol=16` for E/N/W/S (was 16/16/1/1, `mfwd≈35k` culled). West-facing hitscan 60→20 PASS, `E16 N16 W16 S16` centring PASS.
+* **div24 fix verified:** numerator `40·|side|` (24-bit, `40≈256/2π`) / `forward` correctly via `div24`; `q≥16` rejected, no `zbuf[32]` bleed, forward-zero culled via `tmp+1≠0`.
+* **Earlier fixes still hold:** `dir-(c-16)` handedness matches independent DDA (left 12 vs right 35 at Hangar), dual-axis chase 16064→16040 / 4992→5328, shade `2D/2E/2F/2F` no blank, wall-occluded `mfwd>>5` vs `wdist>>5`, 29 monsters/75 items bit-exact, 2400-frame stable, NROM 32K+8K.
+
+Remaining nits are disclosed limitations (no pickups, hitscan fireballs, fixed 16×16 billboards, ~2-8% fisheye, dead `COL`/`mang` tables) and ambiguous `15+gun` OAM wording (15 sprites+gun, i.e. ~4 monsters) – not a correctness break.
+
+No remaining free-roam, occlusion, or crash bug.
+
+VERDICT: PASS

@@ -9,15 +9,15 @@ button{font:inherit;margin:3px;padding:8px 14px;background:#333;color:#eee;borde
 #touch button{width:56px;height:56px;padding:0}
 .grid{display:grid;grid-template-columns:repeat(2,34px);gap:2px;justify-content:center;margin:auto}
 </style>
-<h2>FCDOOM001 <small>FACEDOOM — NROM / Mapper 0</small></h2>
+<h2>FCDOOM001 <small>DOOM E1M1 — free-roam raycaster — NROM / Mapper 0</small></h2>
 <div><button id="start">開始／暫停</button><button id="full">全螢幕</button><button id="snd">聲音：關</button></div>
 <canvas id="c" width="256" height="240"></canvas>
 <div id="touch">
   <div><button data-k="up">↑</button><div class="grid"><button data-k="left">←</button><button data-k="right">→</button></div><button data-k="down">↓</button></div>
   <div><button data-k="b">B</button><br><button data-k="a">A</button><br><button data-k="start">START</button></div>
 </div>
-<p>鍵盤：← →＝移動準心，<b>K／空格＝A（開槍）</b>，<b>J＝B（開槍）</b>，Enter＝START　　支援手把　　<a href="fcdoom001.nes" style="color:#fc6">下載 .nes</a></p>
-<p>操作刻意簡化：<b>面對惡魔按開槍就一定命中</b>，不需瞄準、沒有距離判定。三條走道各有一隻惡魔由遠而近逼近，按 ← → 切換進攻的走道，按 A／B 開火。血歸零即結束，每第 4 波出現魔王。</p>
+<p>鍵盤：<b>↑ ↓／W S＝前進後退</b>，<b>← →／A D＝左右轉身</b>，<b>K／Space＝開槍</b>，Enter＝START　　支援手把　　<a href="fcdoom001.nes" style="color:#fc6">下載 .nes</a></p>
+<p>第一人稱射線投影（raycasting）引擎，<b>可自由走動、自由轉向</b>，完整收錄 DOOM 共享版 E1M1「Hangar」的地形、29 隻怪物的原始出現位置，以及牠們的巡邏／追擊／攻擊行為。準星對準怪物按開槍才會命中；怪物靠近會主動攻擊，血量歸零即重新開始。</p>
 <p><small>Copyright © 2026 fcdoom001 專案（deepseek + glm + muse 三方協作）　授權：GPL-3.0（須保留署名，見 NOTICE）　模擬器核心 <a href="jsnes-LICENSE.txt" style="color:#fc6">jsnes（Apache-2.0）</a></small></p>
 <script src="jsnes.min.js"></script>
 <script>
@@ -28,7 +28,10 @@ const nes = new jsnes.NES({
   onAudioSample: (l, r) => { if (audio) { ring[wr] = (l + r) / 2; wr = (wr + 1) & 16383; } },
   sampleRate: 44100 });
 const B = { a: 0, b: 1, select: 2, start: 3, up: 4, down: 5, left: 6, right: 7 };
-const keys = { Enter: 'start', KeyJ: 'b', KeyK: 'a', Space: 'a', ShiftLeft: 'select', ShiftRight: 'select' };
+const keys = { Enter: 'start', KeyJ: 'b', KeyK: 'a', KeyB: 'b', Space: 'a',
+  ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+  KeyW: 'up', KeyS: 'down', KeyA: 'left', KeyD: 'right',
+  ShiftLeft: 'select', ShiftRight: 'select' };
 const set = (p, k, on) => on ? nes.buttonDown(p, B[k]) : nes.buttonUp(p, B[k]);
 for (const ev of ['keydown', 'keyup']) addEventListener(ev, e => { const k = keys[e.code]; if (k) { e.preventDefault(); set(1, k, ev === 'keydown'); } });
 for (const b of document.querySelectorAll('[data-k]')) {

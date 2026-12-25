@@ -1,0 +1,28 @@
+All evidence is in. Here is my review.
+
+## What I verified as genuinely fixed/correct (round-2 items)
+
+1. **Spawn facing** — dir=64 ⇒ forward (cos,sin)=(0,+1); the start alcove at cell (28,19) opens along +y, and both the DDA sim and the rendered framebuffer match `docs/start.png` (distant wall 11.45 cells ahead). ✔
+2. **Occlusion units are now consistent.** I disassembled the ROM: `zbuf = wdist>>5` (5× `lsr/ror` at $842F–$843D), and the monster depth is `mfwd>>5`. Same units, so `mfwd>>5 < zbuf[mcol]` is a true per-column in-front-of-wall test. Measured: wall 11.45 cells ⇒ zbuf 91; monster 4 cells ahead ⇒ depth 32 → drawn; monster past the wall → culled and unshootable (test passes for the right reason). ✔
+3. **Chase no longer flees (on the x-axis)** — verified 16064→16040, and per-axis probe collision works. ✔
+4. **Sprites**: 16×16 (2×2 tiles), per-type palettes, floor-anchored via `mon_base[mcell]`, OAM-capped at 15 monsters + gun, no mirroring. ✔
+5. **Data fidelity is exact**: I re-parsed the shareware WAD — E1M1 has exactly 9 zombiemen + 16 shotgun sergeants + 4 imps = 29, player start (1056,−3616,90°) → engine (7296,4992,dir 64) is bit-exact; HP 20/30/60 match DOOM; grid is rasterised directly from WAD coords. ✔
+6. Clean NROM (header, 32K+8K, all RAM in 2KB), 2400-frame stability, `node tools/test.js` → 21/21 PASS. ✔
+
+## Remaining correctness bugs (all reproduced against the committed ROM)
+
+**A. The rendered world is E1M1 mirror-flipped (left–right).** Screen column c casts its ray at angle `dir+(c−16)` with angles CCW in the WAD's (x-east, y-north) plane — so screen-right shows the viewer's *left*. Proof in-ROM: player at (28.5,22.5) facing east; the wall at (30,23) is 1.6 cells to the geometric front-left, yet the framebuffer renders it 12–14 rows tall at screen columns 27–31 (right edge), while the true front-right (open hangar, 4.4-cell walls) renders on the left. Equivalently, the engine treats DOOM's +y (north) as if it were south; test.js's "correct side (north X=12)" encodes the flipped expectation. Gameplay is self-consistent and placements are faithful *in grid coordinates*, but the level you experience is the mirror image of E1M1 — a broken fidelity claim for a recreation.
+
+**B. Chase deadlocks in open space.** `mu_move` moves one axis per frame, x-first, and skips the y attempt whenever the x-neighbour cell is open. A monster 4 cells directly ahead in the Hangar oscillates ±24 in x and **never closes y nor ever attacks**: 300 AI iterations, position (7296,6016) unchanged in y, health 100. A diagonal monster (4,4) closed x to ~0 then stalled 3.4 cells away forever. So "an active monster now closes the distance" holds only along x / in corridors; in the level's centrepiece rooms monsters are harmless statues until you walk within 2 cells of them.
+
+**C. Off-screen monsters bleed at both screen edges.** `calc_mon` accepts q=16 → mcol=0 or 32; Xleft = mcol·8−4 = −4 (byte 252), so the 2×2 tiles are emitted at X=252 **and** X=4 — a 16px ghost of a monster just outside the 45° FOV paints 12px on the opposite edge. Verified: 138 vantage placements produce it. `cmp zbuf,x` with mcol=32 also reads out of bounds (`zbuf[32]` = `mx[0]`) — benign, but wrong.
+
+**D. Undisclosed ~6 Hz flicker.** The blit upload measures 10,275 CPU cycles and re-enables rendering at scanline 69 of the next frame (measured via single-stepping); one game update spans ~10 video frames (297,803 cycles), so the top 69 scanlines render as backdrop black on 1 of every 10 frames — a visible periodic band in any accurate emulator and on hardware. `tools/shot.js` knowingly masks it ("capture the frame with the most visible pixels"), and the report's limitations omit it.
+
+**Minor:** shade bucket 3 is the blank tile (`wall_shade_tbl = 2D 2E 2F 00`) — walls at 12–24 cells draw as a 1–2px black line or vanish; no fisheye correction (~8% bulge) and the generated 60° `COL` table is dead data; `mon_base[0]=13` vs `[1]=23` makes a same-cell monster pop to mid-screen; report says 22 assertions, suite has 21; game logic runs at ~6 fps (fine, but worth stating).
+
+## Assessment
+
+The engineering core is now sound (the occlusion/LOS unit claim in the report is true — I initially miscounted the shifts and the ROM proved me wrong), the data pipeline is exact, and all five round-2 fixes are real. But two material claims remain broken: monster behaviour ("closes the distance") fails in exactly the open areas that define E1M1's Hangar, and the "recreation of E1M1" is handedness-flipped. Both are small, well-localised fixes (try the y-axis after x in `mu_move`; negate the column angle / side term and the test expectations; clamp q≤15; disclose or mitigate the blit spill), but as delivered they are correctness bugs in the advertised behaviour.
+
+VERDICT: FAIL

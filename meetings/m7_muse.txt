@@ -1,0 +1,19 @@
+Warning: Model "muse" not found for provider "llama21000". Using custom model id.
+Review: Free-roam is real (DDA per-column, 8.8 movement, axis collision, turn, NMI+forced-blank blitter) – not the rejected lane shooter. Build is valid NROM 32K+8K mapper 0, boots and runs 2400 frames without crash, tests 18/18 PASS. Screenshots are authentic (doc PNGs diff 0 vs fresh `shot_*.ppm`, palettes correct). Map extraction is genuine: WAD E1M1 467 verts/475 linedefs/138 things → `map.bin` 72×45, 29 mons (16×9/9×188/4×185 correct low-byte mapping of 3001/3004) +75 items + player (1824,1248).
+
+Correctness bugs / broken claims:
+
+1. **Spawn-cell claim false:** `mapdata.py` “rasterised to VOID side so spawn cells stay open” fails – 2/29 spawns are inside solid cells: mon0 type 185 (4208,1392) cell 65,21 wall=1, mon13 type 9 (3040,2352) cell 47,36 wall=1 (verified in `build/map.bin`). Both are permanently wall-embedded/trapped – effective count reduced.
+
+2. **Start facing inverted:** WAD angle 90°=north (64 dir units). Code hardcodes `dir=192` (south). Player at Hangar south edge (28,19) therefore `start.png` is 0.5-cell wall-fill facing south, not north as claimed/documented; `test.js` redefines north≡192 to pass.
+
+3. **Combat ignores walls (no LOS):** Rendering uses `zbuf` occlusion correctly, but `player_fire` and `mon_update` attack check only `mcol`/`mcell` distance, never `zbuf` or ray-cast LOS. Hitscan and monster damage go through walls. Doom-faithful “must not be reduced” behaviour requires line-of-sight.
+
+4. **Map fidelity overstated:** 72×45×64u quantization loses thin structures; Hangar becomes 1-cell-wide enclosure (east/west/south walls at 0.5 cells), interior detail and item pickups (75 parsed, disclosed as TODO) absent. Imp fireball disclosed as hitscan-approx is accurate, but LOS omission not disclosed.
+
+Maths/collision/occlusion otherwise sane (deltaDist `0xFFFF/ |r|`, `sdist` shift, DDA step, `probe` high-byte cell check passes corridor collision test), but above violates faithful placement/behaviour claim.
+
+VERDICT: FAIL
+ree-roam, collision (single-point `probe`), Z-test (`mfwd>>5` vs `zbuf`) and stability are sane, but monster behaviour – explicit requirement – is functionally inverted.
+
+VERDICT: FAIL

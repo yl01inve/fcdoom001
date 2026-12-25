@@ -1,0 +1,32 @@
+All verification is complete. Here is my review.
+
+---
+
+# Review: Round 2 — DOOM E1M1 raycaster (fcdoom001)
+
+## What checks out (verified independently)
+
+- **Data extraction is genuine.** Parsed `tools/doom1.wad` myself: E1M1 has exactly 467 vertices, 475 linedefs, 138 things; monster set = 16 sergeants + 9 zombiemen + 4 imps = 29 (identical across skill flags, no MP-only things); 75 items; Player1Start (1056,−3616). `map.bin` matches (72×45, 29 mon, 75 items, 3874 bytes), and the ROM's embedded map is byte-identical to `build/map.bin`. Void-side rasterization of one-sided linedefs is the correct side (back/left of v1→v2). Monster HPs match DOOM (sgt 30 / zom 20 / imp 60).
+- **The DDA itself is correct.** My independent Python replica of `render()` agrees with the emulator per-column (e.g. from the start facing dir 64, column 31 hits cell (26,23) at 4.17 cells in both). Collision, movement, death/respawn, HUD, iNES header: fine. `node tools/test.js` passes; no crashes in stress runs.
+- Disclosed limitations (items unpicked, 8×8 unscaled billboards, imp fireball approximation) are accurately disclosed.
+
+## Critical bugs (all reproduced in the emulator)
+
+1. **The player spawns facing 180° the wrong way.** DOOM's E1M1 start angle is 90 (north); in this engine north = dir 64 (sin>0 → +row, and row = (y−miny)/64 with DOOM +y = north). The ROM hardcodes `dir=192` = 270° = **south**. Verified against linedef geometry: 0.5 cells south of the spawn is a wall (what `docs/start.png` shows — staring into a wall), while north opens into the room. The packet's own test asserts `dir 192` is *"facing north (DOOM angle 90)"* — a **false claim baked into the test suite**.
+
+2. **"Chase" makes monsters flee.** `mon_update` computes `mcx = monster − player`, then `mu_move` **adds** MON_SPEED when `mcx ≥ 0` (and subtracts when negative) — movement *away* from the player on both axes. Reproduced: monster 3 cells east of the player walks east (49.5 → 51.28 cells). Monsters can never close distance; they only hurt you if you walk into one (<2 cells). The claimed `idle->activate->chase->attack` (packet *and* AGENTS.md) is broken at its central step, and the test suite never tests approach, so it passes. Against the round's own bar — behaviour "must not be reduced" — this is a disqualifying AI bug. (Also undisclosed: activation is pure 12-cell radius with no line-of-sight check, and hitscan monsters never fire at range — all attacks are ≤2-cell melee ticks.)
+
+3. **The sprite layer is horizontally mirrored against the wall layer, and half the monsters never render.** The ray sweep puts increasing angle on screen-right (`col c ↔ dir + c − 16`), but the sprite right-vector `mrt = Δx·sin − Δy·cos` has the opposite sign. Reproduced with frozen monsters: a monster whose true column (per the engine's own rays) is **9** draws at column **22**; its mirror twin whose true column is **23** is **not drawn at all**. Root cause #2: `div16` is unsigned while `mrt·40` is signed — the `cmp #$FF` "negative" branch is unreachable for any real `mfwd`, so every `mrt<0` monster either vanishes (`cm_bad`) or wraps onto a wrong right-side column. This also silently breaks `player_fire` (same `calc_mon`: left-side monsters are untargetable) and makes the zbuf occlusion test read the wrong column's depth.
+
+4. **Hitscan penetrates walls.** `player_fire` never checks line-of-sight. Reproduced: a monster 10 cells ahead behind a solid wall takes damage (60→40). Not disclosed in the packet.
+
+## Broken claims (smaller, but claims)
+
+5. **"Distance shading" does nothing.** `art.py`'s `wall_shade(bright)` ignores `bright`, so all 4 "shade" tiles dedupe to one tile (`data.inc`: `wall_shade_tbl = $2D×4, $2E×4`); the index is clamped to 0..3, so every wall is the identical tile at every distance, and the BRICK tiles are dead data. Visible in all four screenshots.
+6. Performance reality: the main loop takes ~8 video frames (**≈7.5 fps**, measured), and the forced-blank blit spills ~6,800 cycles past vblank, flashing black bands every update. `shot.js`'s `shotBest` conceals this from the evidence screenshots. Minor: no fisheye correction (euclidean ray distance fed straight into wall height) and linear per-column angles; `art.py`'s FOV=60°/COL table is dead code (actual FOV is 45° linear). Trivia: a monster in the player's own cell renders at the horizon (`mon_base[0]`), only the first 15 monsters by index can ever draw, and the ROM ignores `map.bin`'s stored player pos/angle in favour of hardcoded (wrong) values.
+
+## Assessment
+
+The cartridge is real, stable, and the WAD extraction/monster placement is faithful; the DDA core is sound. But the packet asks specifically about *correct point maths, occlusion, faithful monster behaviour* — and three of those pillars fail empirically: the spawn faces the wrong way (with a false test assertion), monsters walk away from the player instead of chasing, and sprites render mirrored/vanish for half the view while shots pass through walls. These are not edge cases; they are the core gameplay loop. Most are one-line sign/constant fixes, but as delivered the claims are not credible.
+
+VERDICT: FAIL

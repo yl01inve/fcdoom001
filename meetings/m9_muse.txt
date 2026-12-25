@@ -1,0 +1,33 @@
+Warning: Model "muse" not found for provider "llama21000". Using custom model id.
+**What was re-checked**
+
+* A (mirror) – `angle = dir-(c-16)` at `$8410` and `side=dy*cos-dx*sin` in `calc_mon` now correct. `zbuf` left 12-13 right 35-37 at `(28.5,22.5)` east reproduces reviewer’s counterexample left=near wall 1.5c right=open 4.5c (previous ROM was opposite). Sprite test `north=X12 left south=X252 right` passes for east/north quadrant.
+* B (chase) – `mu_move` now attempts **both** axes per update. Pure-y `my 4992->5328` and diagonal `1448->684` both close; open-space `7296,6016` north 4c `7040->6512` closes. Previous deadlock (y never moves) gone.
+* C (edge bleed) – `cmp #16 / bcs cm_bad` rejects `q>=16`, `mcol` stays 1..31. Brute 138 vantages + 360-angle sweep gives `bleedCount 0` (was 138). `zbuf[32]` OOB read gone.
+* D (shade) – `wall_shade v=max(1,mc-s)` → `WALLS 2D 2E 2F 2F` no `$00` blank; bucket 3 now dark panel.
+* E (flicker) – README disclosed “~10 video frames ~6 Hz … forced-blank … top scanlines” – matches measured 10 275-cycle blit / 297k-cycle update.
+
+`node tools/test.js` 22/22 PASS (20→22 after adding y-chase), NROM header 2+1 clean, 2400 frames stable, `mon_base`/palettes/floor-anchor correct. Data fidelity re-parsed: 72×45, 29 mons, start `7296,4992 dir64` bit-exact.
+
+**Remaining correctness bug – `calc_mon`/`mul16` sign**
+
+`mul16` is unsigned 16×16→32. `calc_mon` does `mfwd=dx*cos+dy*sin` and `mrt=dy*cos-dx*sin` with `cos/sin = ±256` signed. For `cos/sin<0` (dir 96..255, i.e. west/south ½ circle) the product is `a*b mod 2^32` ≠ signed product, e.g. `dx=-400, cos=-256, a=FE70, b=FF00, unsigned 0xFD719000>>8 =0x37190=29072` vs signed `+400`. Result observed in ROM (via `boot` harness at `calc_mon $8758`):
+
+```
+pos 28.5,22.5 (7296,5760) dir EAST  400,0  mfwd 400   mcol16 zbuf35 HIT
+pos 28.5,22.5 dir NORTH 0,400 mfwd 400   mcol16 zbuf67 HIT
+pos 28.5,22.5 dir WEST -400,0 mfwd 35192 mcol1  zbuf43 MISS xs=∅
+pos 28.5,22.5 dir SOUTH 0,-400 mfwd 35192 mcol1 zbuf27 MISS
+28.5,20.5 WEST/SOUTH same MISS, EAST/NORTH HIT
+4.5,4.5 WEST/SOUTH MISS
+```
+
+Monster directly ahead in open Hangar is invisible and unshootable when player faces west/south (`mcol=1` not 16, `mfwd≈35k` → `mfwd>>5≈1100 >zbuf` culled). Hitscan uses same `calc_mon` → same MISS. Free-roam claim broken for ½ view angles; suite only exercises east-facing north/south.
+
+Minor: `22` vs `23` assertions count, `COL` table dead, fisheye 8% – disclosed/benign.
+
+**Assessment** – round-3 fixes verified, engineering core sound, but free-roam monster occlusion/LOS still incorrect for `dir∈[96,255]`.
+
+```
+VERDICT: FAIL
+```
